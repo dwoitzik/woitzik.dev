@@ -15,7 +15,7 @@ Architecture documentation drifts from reality. I've already hit this at the Ter
 
 ## Two VLANs I Deliberately Didn't Scan
 
-I deployed daemons on my management, general-application, and DMZ VLANs. I left my IoT and admin-workstation VLANs out entirely, on purpose. Neither has any persistent self-hosted compute today: IoT is untrusted consumer devices, and admin is just my own workstation. A scanner's value is proportional to how much self-hosted infrastructure a segment has. Standing up new, dedicated scanning infrastructure for two segments with nothing worth documenting isn't worth the added attack surface.
+I planned daemons for my management, general-application, and DMZ VLANs, and left my IoT and admin-workstation VLANs out entirely, on purpose. (Only the general-application daemon ever ran for real; more on that at the end.) Neither has any persistent self-hosted compute today: IoT is untrusted consumer devices, and admin is just my own workstation. A scanner's value is proportional to how much self-hosted infrastructure a segment has. Standing up new, dedicated scanning infrastructure for two segments with nothing worth documenting isn't worth the added attack surface.
 
 I also considered scanning those two remotely, with a Layer-3-only scan from an existing VLAN's daemon instead of new daemons on them. I rejected that too. It would need a new firewall hole into segments that currently have none, for subnets with nothing in them worth the hole.
 
@@ -40,15 +40,19 @@ A read-only Docker-socket bind mount is still full Docker API access. The `:ro` 
 
 ## The Narrowest Firewall Rule Per Daemon, No WAN Exposure at All
 
-The management and DMZ daemons reach the central server through a dedicated LoadBalancer Service whose `loadBalancerSourceRanges` allow only those two hosts' addresses, matched by equally narrow MikroTik forward rules: one source host, one destination, one port. Unlike Headscale's deliberate public exposure, [one of exactly two hostnames on my public allowlist](/blog/public-exposure-allowlist-two-hostnames/), this has no public or WAN-facing component. It's internal by design and should stay that way. A topology scanner reachable from the internet would hand an attacker a map of everything else worth attacking.
+The management and DMZ daemons were set up to reach the central server through a dedicated LoadBalancer Service whose `loadBalancerSourceRanges` allow only those two hosts' addresses, matched by equally narrow MikroTik forward rules: one source host, one destination, one port. Unlike Headscale's deliberate public exposure, [one of exactly two hostnames on my public allowlist](/blog/public-exposure-allowlist-two-hostnames/), this has no public or WAN-facing component. It's internal by design and should stay that way. A topology scanner reachable from the internet would hand an attacker a map of everything else worth attacking.
 
 ## Consequences Worth Knowing If You Copy This
 
-The general-application-VLAN daemon runs with host networking, so the NetworkPolicy egress rules that cover everything else on that node don't apply to it. Its egress is governed only by the node's OS and the MikroTik firewall, and anyone editing that NetworkPolicy file later shouldn't assume it touches this daemon. I also stood up one new, minimal, single-purpose host purely to run the management-VLAN daemon, since that's the one segment with no existing host to piggyback on.
+The general-application-VLAN daemon runs with host networking, so the NetworkPolicy egress rules that cover everything else on that node don't apply to it. Its egress is governed only by the node's OS and the MikroTik firewall, and anyone editing that NetworkPolicy file later shouldn't assume it touches this daemon. The management-VLAN daemon would have needed one new, single-purpose host, since that's the one segment with no existing host to piggyback on.
 
 ---
 
 The Azure equivalent of self-updating topology mapping is Network Watcher's topology view plus VNet flow logs (the successor to NSG flow logs, which Microsoft is retiring). The instinct is the same whether the network underneath is a homelab VLAN trunk or a set of peered VNets: stop trusting a hand-maintained diagram and generate the picture from what's actually observed.
+
+## Update: Down to One Daemon
+
+The management and DMZ daemons never went into service. The dedicated management host was never created, and the DMZ daemon stayed switched off. When I reviewed it later, the case for finishing them was weak: those two segments hold a handful of hosts that are all described in code already, while every scanner adds firewall openings and, as I found out on the application VLAN, a lot of connection-tracking load when it probes firewalled hosts. I removed the plumbing for both (firewall rules, the LoadBalancer Service, the deployment role) and kept the one daemon that covers the segment where most of the services live.
 
 If you're setting up your own segmented homelab network from scratch, [Netzwerke: Verstehen, Einrichten, Administrieren\*](/go/4f3kTar) is the reference I still reach for when I need to double-check VLAN and trunk terminology in German for documentation like this. It stays useful past the basics.
 
