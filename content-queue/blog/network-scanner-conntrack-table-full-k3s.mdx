@@ -1,0 +1,105 @@
+---
+title: "A Network Scanner Filled My Conntrack Table"
+seoTitle: "nf_conntrack: table full, dropping packet: Port Scan on k3s"
+description: "A weekly port scan from Scanopy's daemon filled all 196,608 conntrack entries on my k3s server node. The rate setting I changed first did nothing at all."
+date: "2027-04-30"
+tags: ["Kubernetes", "Networking", "Homelab", "Debugging", "Monitoring"]
+---
+
+import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+I run [Scanopy](https://scanopy.net) to map my homelab network automatically. One of its daemons runs on my k3s server node with host networking, and once a week it does a full port scan of the server VLAN. In November 2026 that scan filled the node's connection tracking table, and the kernel started dropping packets:
+
+```text
+nf_conntrack: table full, dropping packet
+```
+
+The table had 196,607 of 196,608 entries in use. About 190,000 of them were from one source.
+
+Fixing it took three changes, because the first fix I shipped turned out to change nothing.
+
+**[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
+
+## Why a Port Scan Fills Conntrack
+
+Linux connection tracking (`nf_conntrack`) records every connection that passes through or originates on a host with netfilter active, which on a Kubernetes node is always the case. A TCP connection attempt creates an entry in state `SYN_SENT`. If the other side answers, the entry moves on and eventually expires. If nothing answers, the entry sits there as `UNREPLIED` until the `SYN_SENT` timeout expires, 120 seconds by default.
+
+A port scan sends a SYN to every port on every host. A host that rejects a closed port with a reset clears the entry quickly. A host whose firewall silently drops the probe leaves an `UNREPLIED SYN_SENT` entry behind for two minutes. Most hosts in my server VLAN drop closed-port probes, by design.
+
+That's what the table was full of: about 190k `UNREPLIED SYN_SENT` entries from the node itself into `10.0.20.0/24`, its own VLAN.
+
+The arithmetic is simple. Scanopy's daemon scanned at its default of 500 probes per second, the rate applies per scanned host, and all hosts are scanned in parallel. With 16 hosts and every unanswered probe held for 120 seconds, the table doesn't stand a chance. My notes put it at roughly hosts × rate × 120 s × 2 entries while a scan runs.
+
+A full conntrack table doesn't only hurt the scanner. It drops new connections for everything on that node: kubelet, the API server, CoreDNS, ingress traffic. On a single k3s server, that's the cluster's control plane.
+
+## Fix One: The Setting That Did Nothing
+
+The obvious fix was to slow the scan down. Scanopy's daemon has an environment variable for the scan rate, so I set it to 50 probes per second on the daemon:
+
+```yaml
+env:
+  - name: SCANOPY_SCAN_RATE_PPS
+    value: "50"
+```
+
+The pod restarted with the variable set. The daemon log already had the bad news: Scanopy v0.16.2 logs a `Deprecated config` warning for `scan_rate_pps` and ignores it. The rate that counts is in `scan_settings` on the discovery, which lives in the server's database and is set from the server side. The environment variable had never throttled anything.
+
+There was a second problem in the same pod. The daemon keeps its identity in a config file, and I'd given it an `emptyDir` at a path the daemon doesn't even write to. Every restart, including the one I'd just done, registered a brand-new daemon with its own weekly scheduled discovery at default settings. The database held nine daemons for what was really one. Eight were dead, and every Sunday their schedules produced "Session stalled" rows in the scan history.
+
+So restarting the daemon to apply a setting had created another daemon with the old, fast scan settings.
+
+## Fix Two: The Right Knobs
+
+The second change did what the first one was supposed to:
+
+- **Rate set where it's read.** The scan rate went into the discovery's `scan_settings` in the server database.
+- **Persistent identity.** The daemon's config directory moved from the `emptyDir` to a small `local-path` PVC at the path it actually writes, `/root/.config/daemon/config.json`. A restart now keeps the same daemon ID. Because the PVC pins the pod to one node, it also got the PriorityClass I use for node-pinned stateful pods.
+- **Only the real interface.** With host networking, the daemon also saw the node's `cni0` bridge and scanned the pod CIDR behind it. Every probe into a pod is dropped by NetworkPolicy and ends up as one more `UNREPLIED SYN_SENT` entry. `SCANOPY_INTERFACES=eth0` keeps the scan on the VLAN.
+- **The no-op variable removed**, with a comment saying why, so nobody adds it back.
+
+```yaml
+env:
+  # Keeps the scan off the pod CIDR on cni0, where dropped probes fill
+  # conntrack. Scan rate is a server-side discovery setting, see README;
+  # SCANOPY_SCAN_RATE_PPS is deprecated and ignored by the daemon.
+  - name: SCANOPY_INTERFACES
+    value: eth0
+```
+
+One more Scanopy v0.16.2 behavior to know about: the server's scheduler keeps its own copy of a discovery from when it was scheduled, and writes that copy back after each run. A scan setting changed in the UI or database only sticks after the server restarts (`kubectl -n apps rollout restart deploy/scanopy-server`) or after the schedule is toggled off and on.
+
+## Fix Three: 50 Was Still Too Fast
+
+Then I tested it. I ran a controlled full scan at 50 probes per second with a guard script watching the conntrack tables. Within two minutes, a k3s agent node's table passed 75% (99k of 131k entries) and the guard script stopped the scan.
+
+Dropping to 10 probes per second, the same full scan held the table at 20 to 30%. A full 65k-port scan of the VLAN now takes about two hours. For a weekly topology scan, nobody notices.
+
+The rate scales with the number of hosts, so if the VLAN grows a lot, this needs lowering again. That's written in the README next to the setting.
+
+## The Alert That Wasn't Routed
+
+Nothing had paged me while the table was full. kube-prometheus-stack ships an upstream conntrack warning at 75%, but in my Alertmanager config, warnings don't go to Discord. So the one signal that existed went nowhere.
+
+I added a critical alert that does get routed:
+
+```yaml
+- alert: HostConntrackTableFull
+  expr: (node_nf_conntrack_entries / node_nf_conntrack_entries_limit) > 0.9
+  for: 5m
+  labels:
+    severity: critical
+```
+
+At 90% for five minutes, the node is close to dropping packets, which is worth a notification. The 75% warning stays as an early signal on dashboards.
+
+## What Changed
+
+- **Dropped probes are expensive.** Every probe a firewall silently drops costs a conntrack entry for 120 seconds on the scanning host. On a node with host networking, that's the node's table, shared with everything else running there.
+- **Check that a setting is actually read.** The daemon said in its own log that the variable was deprecated. A pod restarting with the new value proves nothing.
+- **Persist identity, or every restart is a new install.** An `emptyDir` for a daemon's config turned every restart into a new daemon with default settings.
+- **Measure the fix.** 50 pps sounded careful and still pushed another node to 75%. Only a guarded test run showed that.
+- **Route the alert, not just define it.** An unrouted warning is the same as no alert.
+
+Host networking also means the pod's egress isn't covered by the NetworkPolicies I wrote about in [Zero NetworkPolicies on the Database Namespace](/blog/kubernetes-database-namespace-network-policies/). How a single overloaded component can take a whole k3s node down with it is in [How a 1 GiB Memory Limit Took Down My Entire k3s Cluster](/blog/k3s-cascading-failure-oomkill-dns-storm/), and the alerting stack behind `HostConntrackTableFull` is described in [kube-prometheus-stack and Loki on k3s with Grafana SSO](/blog/kube-prometheus-loki-grafana-k3s/).
+
+<NewsletterCTA />

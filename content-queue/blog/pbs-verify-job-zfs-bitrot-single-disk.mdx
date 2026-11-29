@@ -1,0 +1,138 @@
+---
+title: "Bitrot on the Backup Disk, Found by the First Verify Job"
+seoTitle: "PBS Verify Failed: ZFS Checksum Errors on a Single-Disk Pool"
+description: "The first run of a new Proxmox Backup Server verify job failed one of 148 snapshots. ZFS had a permanent error on that chunk, and nothing in my monitoring knew."
+date: "2027-04-23"
+tags: ["Proxmox", "Backup", "ZFS", "Monitoring", "Homelab"]
+---
+
+import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+For months my Proxmox Backup Server wrote a backup of every VM and container to a USB disk, and for months nothing ever read those backups back. When I finally added a weekly verify job, its first run failed. One snapshot out of 148 had a chunk that didn't match its checksum, and ZFS on the disk underneath had already recorded a permanent error for it.
+
+Nothing had alerted on it. I had no ZFS health monitoring at all, only capacity alerts. And the alert I had just written for exactly this case didn't fire either.
+
+**[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
+
+## The Setup
+
+PBS runs on the Proxmox host. Its datastore lives on a ZFS pool called `archive`: one Seagate Expansion 2 TB USB disk, a single vdev, no redundancy. The same pool also holds Garage (the S3 backend for Postgres base backups, WAL, Velero and Loki) and about 1 TB of Jellyfin media.
+
+Until late November 2026, verification wasn't configured. `proxmox-backup-manager verify-job list` came back empty, and 146 of 148 snapshots had never been verified. Garbage collection was broken as well, which I'll get to.
+
+The fix was an Ansible change to the `pbs` role: daily backups instead of every other day, and a verify job that re-checks every snapshot weekly:
+
+```yaml
+pbs_verify_job_id: weekly-verify
+pbs_verify_schedule: "sun 06:30"
+pbs_verify_outdated_after_days: 30
+```
+
+With `ignore-verified true` and `outdated-after 30`, each run verifies only snapshots that were never verified or were last verified more than 30 days ago. A small Python script, `pbs-job-metrics.py`, runs from cron every 15 minutes, reads GC and verify state through `proxmox-backup-debug api get`, and writes it out for the node_exporter textfile collector. Three new alerts read those metrics: `PBSGarbageCollectionFailed`, `PBSVerifyFailed` (critical) and `PBSVerifyStale`.
+
+## The First Run
+
+The first run of the new verify job ended with "verification failed". One snapshot of one VM had a chunk that couldn't be verified. PBS marks a corrupt chunk by renaming it with a `.bad` suffix, so a later backup can write a good copy under the original name.
+
+Then I looked at the disk:
+
+- `zpool status` on `archive` showed checksum errors (`CKSUM` 2) on the single disk.
+- The error list under `zpool status -v` had one permanent error, and the file was that `.bad` chunk.
+
+ZFS checksums every block and had detected the corruption. It just couldn't do anything about it. On a mirror or RAIDZ, ZFS would have read the good copy from the other disk and repaired the bad one. On a single disk there is no other copy, so a bad block becomes a permanent error in whatever file owns it. Here that file was a backup chunk, and the snapshot that referenced it couldn't be restored.
+
+## Why the Alert I'd Just Written Didn't Fire
+
+`PBSVerifyFailed` is supposed to page when the verify job fails or any snapshot is marked failed. Instead I got the warning `PBSVerifyStale`, which says the metrics are old.
+
+The metrics script ran from root's crontab, and cron's `PATH` is `/usr/bin:/bin`. `proxmox-backup-debug` lives in `/usr/sbin`. Every scheduled run died with:
+
+```text
+FileNotFoundError: [Errno 2] No such file or directory: 'proxmox-backup-debug'
+```
+
+I had run the script by hand when deploying it, from a root shell with the full `PATH`, and it worked. That one manual run was the only time the metrics file was ever written. It still said the verify job had never finished (end timestamp 0), and the snapshot count for `verify_state="failed"` was never updated. `PBSVerifyFailed` needs a non-zero end timestamp for its job condition, so it couldn't fire. `PBSVerifyStale` fired because the file was older than an hour, which was true but said nothing about why.
+
+Running the script the way cron does reproduced it at once:
+
+```bash
+env -i PATH=/usr/bin:/bin /usr/local/sbin/pbs-job-metrics.py Local-Backups weekly-verify <textfile-dir>
+```
+
+The fix is to call `/usr/sbin/proxmox-backup-debug` by its absolute path. I'd hit the same bug before in a SMART metrics script calling `smartctl`. I also gave `PBSVerifyFailed` its own Discord route with a 168-hour repeat interval. A failed verify needs a manual fix, so it should page once and then remind me weekly, not every four hours.
+
+## Cleaning Up the Corruption
+
+The bad snapshot was already superseded by newer backups of the same VM, so I didn't need to recover anything from it. The cleanup:
+
+1. Forget the corrupt snapshot in PBS.
+2. Delete the `.bad` chunk file.
+3. `zpool clear archive` to reset the error counters.
+4. Run a scrub.
+
+The order matters. `zpool status -v` keeps listing a permanent error until a scrub completes after the damaged file is gone. Clearing the counters alone doesn't empty that list.
+
+## While I Was in There: GC Had Been Failing for Days
+
+Setting up the verify job also turned up a garbage collection problem. PBS GC on that datastore had failed every night since 2026-11-22:
+
+```text
+marking used chunks failed: cannot continue garbage-collection safely, permission denied on: "/mnt/pbs-storage/jellyfin-cache/radv_builtin_shaders"
+```
+
+A ZFS dataset for Jellyfin's cache was mounted inside the datastore directory, and Mesa wrote its shader caches there with mode 0700. GC stops when it can't read a directory, so no chunk was freed and nothing alerted, because GC results only lived in the PBS task log. Moving Mesa's cache out of that directory fixed it, and the first successful GC afterwards freed 115.9 GiB. `PBSGarbageCollectionFailed` now covers the next time something like this happens.
+
+## Alerting on the Pool Itself
+
+The verify job found this corruption weeks or months after it happened. ZFS had recorded it the moment it read the bad block, and nothing was watching. So I added a new Ansible role, `pve_zfs_health`, for the Proxmox host.
+
+A systemd timer runs every five minutes and parses `zpool status -j --json-int -p` for every pool, writing metrics for the node_exporter textfile collector: pool state, read/write/checksum error counters per vdev, permanent data errors, scrub state and the last scrub end time. The alerts:
+
+```yaml
+- alert: ZFSPoolNotOnline
+  expr: zfs_pool_online == 0
+- alert: ZFSPoolDataErrors
+  expr: zfs_pool_data_errors > 0 or zfs_pool_scrub_errors > 0
+- alert: ZFSPoolDeviceErrorsIncreasing
+  expr: zfs_pool_vdev_errors - zfs_pool_vdev_errors offset 1h > 0
+- alert: ZFSScrubOverdue
+  expr: time() - zfs_pool_scrub_end_timestamp_seconds > 40 * 86400 and zfs_pool_scrub_running == 0
+```
+
+The first three are critical. `ZFSPoolDeviceErrorsIncreasing` resolves on its own once the counters stop rising, so it pages once per event instead of nagging until someone runs `zpool clear`. A warning tier (counters present but not increasing, scrub overdue, metrics stale) stays out of Discord.
+
+## Moving the Scrub Out of the Backup Window
+
+The scrub schedule had its own problem. Debian's `zfsutils-linux` package scrubs every pool on the second Sunday of the month at 00:24. On this USB disk a scrub takes about six hours, so it ran straight through GC at 02:00 and the nightly backup at 03:00, and came close to the Sunday 06:30 verify.
+
+The role now opts every pool out of Debian's cron with a pool property and schedules its own scrub:
+
+```bash
+zfs set org.debian:periodic-scrub=disable archive
+```
+
+That property is the documented opt-out, and unlike editing the cron file it survives package upgrades. The new scrub runs on the second Wednesday of the month at 09:00, outside every backup window.
+
+## What I Couldn't Fix in Software
+
+I tried to get SMART data off the disk too. The enclosure's USB bridge (`0bc2:2039`, `uas` driver) rejects ATA pass-through for every `smartctl -d` type I tried, including `sat`, `sat,12`, `sat,16` and `-T permissive`. So this disk has no SMART monitoring and won't get any.
+
+The real fix is hardware: a second disk of at least 2 TB, attached as a mirror:
+
+```bash
+zpool attach archive sda <new-disk>
+```
+
+That turns detected corruption into corruption that repairs itself, and survives one disk failing. A bare SATA disk in an enclosure that passes SMART through is the better choice than another sealed USB drive. A mirror still isn't a backup: if the host is lost, an offsite copy of the PBS datastore is what counts, and right now the PBS datastore doesn't have one. That gap is documented in my hardware notes and disaster recovery runbook as an open risk, not hidden.
+
+## What Changed
+
+- **A backup nobody reads back is a guess.** The weekly verify job found corruption that had sat on disk silently.
+- **A single disk detects corruption but can't repair it.** ZFS did its part. Without a second copy, a checksum error is data loss.
+- **Run cron scripts the way cron runs them.** `env -i PATH=/usr/bin:/bin` before deploying would have caught the bug that kept my critical alert from firing.
+- **Alert on ZFS health, not just capacity**: pool state, error counters, permanent errors and scrub age.
+- **Keep the scrub out of the backup window** with `org.debian:periodic-scrub=disable` and your own schedule.
+
+The rest of my backup layout is in [3-2-1 Backup in Practice: Velero + PBS + Cloudflare R2 Offsite](/blog/321-backup-velero-pbs-offsite/), and the restore test that proved one of those backups actually works is in [The Disaster Recovery Runbook Nobody Had Actually Run](/blog/backup-restore-test-never-verified-network-conflict/). A different case of a backup that reported success without the data behind it: [Velero Said Backups Succeeded. The Data Was Never There.](/blog/velero-backup-false-positive-no-data/)
+
+<NewsletterCTA />

@@ -1,0 +1,131 @@
+---
+title: "The Control Server That Vanished When the Tunnel Came Up"
+seoTitle: "Headscale Client Out of Sync on Mobile Data: Split-Horizon DNS"
+description: "My phone went out of sync with Headscale whenever the tunnel came up on mobile data. Split-horizon DNS handed the control server's internal address to tailnet clients."
+date: "2027-04-19"
+tags: ["Networking", "Homelab", "Tailscale", "DNS", "Debugging"]
+---
+
+import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+My Android phone kept showing Tailscale as "out of sync" on mobile data. At home on Wi-Fi everything was fine. Away from home, the tunnel came up, and right after that the phone lost its control server. The public endpoint was healthy, public DNS was correct, and nothing in my monitoring was red.
+
+The cause was a DNS answer that is correct on my LAN and wrong for a tailnet client, and the tailnet client got it anyway.
+
+**[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
+
+## The Setup
+
+I run [Headscale on k3s](/blog/headscale-oidc-k3s-authelia/) as my Tailscale control server, reachable publicly at `headscale.woitzik.dev`. Inside the house, AdGuard Home does split-horizon DNS: a wildcard rewrite sends `*.woitzik.dev` to the internal Traefik LoadBalancer address, so LAN clients never hairpin through the router for my own services. That rewrite also covered `headscale.woitzik.dev`.
+
+Headscale pushes DNS settings to clients. The relevant part of its config:
+
+```yaml
+dns:
+  magic_dns: true
+  base_domain: headscale.net
+  nameservers:
+    global:
+      - 10.0.20.5
+```
+
+`10.0.20.5` is AdGuard, reached through the [subnet route into my server VLAN](/blog/tailscale-k3s-exit-node-subnet/). Every client with `accept-dns` on, which is the default on a phone, sends its lookups to AdGuard through the tunnel. Server nodes in the homelab run with `accept-dns=false`, so they were never affected.
+
+## What the Logs Showed
+
+Two logs, looked at side by side, told the story:
+
+- **AdGuard** logged a lookup for `headscale.woitzik.dev` from the phone's tunnel address roughly every 12 seconds, and answered with the internal Traefik address.
+- **Traefik** saw no `/ts2021` request from the phone after its last control session ended. `/ts2021` is the endpoint the Tailscale client uses for its control connection. The phone was asking for the address over and over and never arriving.
+
+That is the mechanism. The phone resolves the control server's name through MagicDNS, which forwards it to AdGuard through the tunnel. But `tailscaled` dials the control server outside the tunnel, over the phone's normal mobile data connection. From there, `10.0.20.200` is a private address on someone else's network. The connection goes nowhere, the client retries, resolves again, gets the same answer.
+
+At home it worked because the internal address is directly reachable on the LAN. On mobile data it only broke after the tunnel came up, because only then did the phone start using AdGuard for DNS. Every external check I had looked at the public DNS answer and the public endpoint, and both were fine. The failure only existed from a tailnet client's point of view.
+
+## The Fix: A Tailnet-Only Answer
+
+I didn't want to remove the split-horizon rewrite. LAN clients should keep getting the internal address. What I needed was a different answer for tailnet clients only.
+
+Headscale has exactly that: `dns.extra_records_path` points at a JSON file of extra DNS records that MagicDNS serves to tailnet clients. MagicDNS answers those itself before anything is forwarded to the global nameserver. Headscale watches the file, so updates apply without a restart.
+
+```yaml
+dns:
+  # Written by the public-ip-record sidecar. Tailnet clients must get the
+  # public address for the control server: their tailscaled dials it
+  # outside the tunnel, where AdGuard's internal answer is unreachable.
+  extra_records_path: /var/lib/headscale/extra-records.json
+```
+
+My public address is dynamic, so I can't hardcode the record. A small busybox sidecar in the Headscale pod resolves the public name through `1.1.1.1` every five minutes and rewrites the file only when the answer changes:
+
+```sh
+f=/var/lib/headscale/extra-records.json
+while true; do
+  ip=$(nslookup -type=a headscale.woitzik.dev 1.1.1.1 2>/dev/null \
+    | awk '/^Address: /{print $2}' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$' | head -1)
+  if [ -n "$ip" ]; then
+    new="[{\"name\":\"headscale.woitzik.dev\",\"type\":\"A\",\"value\":\"$ip\"}]"
+    if [ "$(cat "$f" 2>/dev/null)" != "$new" ]; then
+      echo "$new" > "$f.tmp" && mv "$f.tmp" "$f" && echo "extra record -> $ip"
+    fi
+  elif [ ! -f "$f" ]; then
+    echo "[]" > "$f"
+  fi
+  sleep 300
+done
+```
+
+The same script also runs once as an init container, so the file exists before Headscale starts. Two more pieces came with it: a NetworkPolicy that lets the pod reach `1.1.1.1` and `1.0.0.1` on port 53 (egress from that pod is restricted by NetworkPolicy), and a `kubectl.kubernetes.io/default-container` annotation so `kubectl exec deploy/headscale` still lands in Headscale and not in the sidecar. Both the sidecar and init container run with a read-only root filesystem and all capabilities dropped.
+
+The write goes to a temp file and is then renamed. Headscale reloads the file when it changes, and I don't want it to ever read half a JSON document.
+
+Result: the LAN still gets the internal address from AdGuard, tailnet clients get the public address from MagicDNS, and the phone stopped losing its control server on mobile data. My Raspberry Pi standby Headscale, which takes over when the cluster is down, was missing the same record. A follow-up change gave it the same public answer.
+
+## Making the Failure Visible
+
+The worst part of this bug was that nothing could have caught it. Public probes were green, the LAN was fine. So I added a check that looks from where the failure actually lives.
+
+I already had a CronJob that checks tailnet routes every 15 minutes and reports drift to Discord. It now also asks the in-cluster tailnet node what MagicDNS says about the control server, which is the answer every tailnet client gets:
+
+```sh
+ANSWER=$(kubectl exec -n host-agents "$TS_POD" -- tailscale dns query "$CONTROL_HOST" 2>/dev/null \
+  | awk '$4 == "TypeA" { print $5; exit }')
+case "$ANSWER" in
+  "" | 10.* | 192.168.* | 172.1[6-9].* | 172.2[0-9].* | 172.3[01].* | 100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*)
+    return 1 ;;
+esac
+curl -fsS -m 10 -o /dev/null --resolve "$CONTROL_HOST:443:$ANSWER" "https://$CONTROL_HOST/health"
+```
+
+It fails if the answer is empty, RFC 1918 or CGNAT, or if Headscale's `/health` endpoint doesn't answer on that address with a valid certificate. It tries three times, 20 seconds apart, before reporting, so a single blip doesn't page me. Before merging, I ran the script against the live cluster: the healthy case passed, and pointing it at an internal-only hostname failed after three attempts with the expected message.
+
+## Two More Client-Side Traps
+
+While I was testing clients, two more problems turned up that had nothing to do with DNS but looked similar from the outside: a node that is "online" and still can't reach anything.
+
+**Linux defaults to `--accept-routes` off.** A Linux laptop registered fine, showed online, and never sent a single packet to the subnet router. The health check on the cluster's subnet router node had the answer the whole time:
+
+```text
+Some peers are advertising routes but --accept-routes is false
+```
+
+On Linux, subnet routes are opt-in. Join with the flag, or set it on an existing node:
+
+```bash
+sudo tailscale up --login-server https://headscale.woitzik.dev --accept-routes
+# or, on an already registered node
+sudo tailscale set --accept-routes
+```
+
+**Android needs to be allowed to stay up.** For the phone to stay reliably online, these are the settings I documented: Always-on VPN on for Tailscale ("Block connections without VPN" off), battery usage for the Tailscale app set to "Unrestricted" so Android doesn't stop it in the background, Private DNS off, and no exit node selected. The check from any client is the same: `tailscale status` lists the node online, and `tailscale ping` to the subnet router answers.
+
+## What Changed
+
+- **Split-horizon DNS and a VPN that forwards DNS through the tunnel don't mix by default.** A name that resolves to an internal address on the LAN is unreachable for anything that connects outside the tunnel, and the Tailscale client connects to its control server outside the tunnel.
+- **Headscale's `extra_records_path` gives tailnet clients their own answer** without touching the LAN's view. A small sidecar keeps it in step with a dynamic public address.
+- **Check from the client's point of view.** Public probes and LAN probes both said healthy. The check that would have caught this asks MagicDNS, the resolver the broken clients actually used.
+- **"Online" isn't "working".** On Linux, `--accept-routes` is off by default. On Android, battery optimization can stop the client.
+
+The DNS layer this depends on is described in [AdGuard Home + Unbound: DNS Filtering Without Upstream Leaks](/blog/adguard-unbound-dns-filtering-leaks/).
+
+<NewsletterCTA />

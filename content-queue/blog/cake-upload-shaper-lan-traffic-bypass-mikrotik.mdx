@@ -1,0 +1,121 @@
+---
+title: "The Upload Shaper That Throttled My Own TV"
+seoTitle: "MikroTik CAKE Shaper Capping LAN Streams: Mangle Bypass Fix"
+description: "4K remuxes stuttered on my TV while the Jellyfin server sat idle. My CAKE bufferbloat shaper was capping LAN traffic at the WAN upload rate. The mangle and FastTrack fix."
+date: "2027-05-03"
+tags: ["Networking", "Homelab", "MikroTik", "Debugging"]
+---
+
+import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
+In November 2026, a 4K film on the Android TV in my hobby room gave up after 84 seconds. Jellyfin was using Direct Play, so the server wasn't transcoding anything. It just had to send a file over the network, and the network couldn't keep up. Another 4K film played for two and a half hours without a hitch.
+
+The cause was a fix from about a week earlier: the upload shaper I'd added to stop bufferbloat was shaping traffic that never went anywhere near the internet.
+
+**[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
+
+## Why There's a Shaper at All
+
+Bufferbloat is what happens when a link is full and the device in front of it has a large, dumb buffer. Packets queue up in that buffer instead of being dropped, so TCP doesn't slow down, and latency for everything else sharing the link goes through the roof. One big upload can make voice calls and games unusable, even though the link isn't "down" at all.
+
+The fix is to make the bottleneck a queue you control. You shape upload to slightly below the real line rate, so packets queue on your router and not in the ISP's modem, and you use a smart queue that keeps per-flow queues short and fair. I went through this for a [Discord voice problem](/blog/mikrotik-wan-qos-bufferbloat-discord/), and since November 2026 my [MikroTik RB5009\*](/go/4w08b21) runs a CAKE queue on its WAN port:
+
+```hcl
+resource "routeros_queue_type" "cake_wan_up" {
+  name          = "cake-wan-up"
+  kind          = "cake"
+  cake_diffserv = "diffserv4"
+  cake_nat      = true
+  cake_flowmode = "dual-srchost"
+}
+
+resource "routeros_queue_tree" "wan_up" {
+  name        = "wan-up"
+  parent      = "ether1"
+  packet_mark = ["no-mark"]
+  max_limit   = "68000000"
+  queue       = routeros_queue_type.cake_wan_up.name
+  comment     = "SQM: CAKE on WAN upload (bufferbloat)"
+}
+```
+
+The queue tree hangs off `ether1`, the router's WAN port, and takes every unmarked packet leaving it. 68 Mbit/s is about 90% of my measured upload. It worked: latency under full upload stayed close to idle.
+
+## The Problem: ether1 Isn't Only the Internet
+
+My MikroTik doesn't connect straight to the internet. `ether1` goes to the ISP's Fritzbox, and the Fritzbox has its own LAN, `192.168.178.0/24`. That's where the TVs are. Traffic from the homelab to a TV leaves the MikroTik through `ether1`, exactly like internet upload, and never reaches the ISP uplink.
+
+The queue tree can't tell the difference. "Every unmarked packet leaving `ether1`" included every stream from Jellyfin to the TV. So every homelab-to-TV flow was capped at 68 Mbit/s, the internet upload limit.
+
+That explains the pattern:
+
+- **Evil Dead Rise**, 2160p HEVC remux: abandoned after 84 seconds.
+- **Drive**, an 81 Mbit/s remux: failed the same way.
+- **Le Mans 66**, 60 Mbit/s: played for 2.5 hours with no problem.
+
+Everything under 68 Mbit/s was fine. Everything above it stuttered.
+
+## The Evidence
+
+I wanted the numbers to line up before changing a router rule, so I checked each part of the path.
+
+**What the file needs.** Using ffprobe packet sizes in 5-second buckets, the Evil Dead Rise remux averaged 86 Mbit/s over the first five minutes, with 90 to 97 Mbit/s sustained.
+
+**What was delivered.** Traefik's access log showed 673 MB in 83 seconds on the stream request, which is 65 Mbit/s. SNMP on `ether1` showed 513 MB in the busiest minute: 68 Mbit/s, exactly the queue limit. No interface errors, no discards.
+
+**The server wasn't the bottleneck.** The same file pulled through the router, Traefik and the Jellyfin container from my management VLAN ran at 50 MB/s, about 400 Mbit/s. During the failed session, disk reads peaked at 5 MB/s with the USB disk 16% busy, Traefik had no CPU throttling, and the Jellyfin container had idle CPU.
+
+A rate that's flat at exactly the configured shaper limit, with every other part of the path idle, is hard to argue with.
+
+## The Fix: Mark LAN Traffic So It Skips the Queue
+
+The queue tree only takes packets with `packet-mark=no-mark`. A packet that carries any other mark matches no leaf and leaves at line rate. So the fix is a mangle rule that marks traffic to the Fritzbox LAN:
+
+```hcl
+resource "routeros_ip_firewall_mangle" "lan_bypass_wan_shaper" {
+  chain           = "postrouting"
+  action          = "mark-packet"
+  new_packet_mark = "lan-bypass"
+  passthrough     = false
+  out_interface   = "ether1"
+  dst_address     = "192.168.178.0/24"
+  comment         = "QoS: Fritzbox LAN traffic bypasses the WAN upload shaper"
+}
+```
+
+That alone isn't enough, because of FastTrack. FastTracked packets skip the firewall, and that includes mangle. A long-lived stream gets FastTracked after its first packets, its packets never see the mark, and they land back in the `no-mark` leaf. Interface queue trees do see FastTracked packets, which is why the shaper itself works with FastTrack on.
+
+So the FastTrack rule now leaves the Fritzbox LAN out:
+
+```hcl
+resource "routeros_ip_firewall_filter" "fwd_00_fasttrack" {
+  action           = "fasttrack-connection"
+  chain            = "forward"
+  connection_state = "established,related"
+  src_address      = "!192.168.178.0/24"
+  dst_address      = "!192.168.178.0/24"
+  place_before     = routeros_ip_firewall_filter.fwd_01_established.id
+  comment          = "00: Global - Fasttrack for CPU efficiency"
+}
+```
+
+I'd tried taking FastTrack away from all WAN traffic once before, in an earlier attempt at the shaper. That cost download throughput and doubled router CPU, so it was rolled back. This exclusion is much narrower: only flows to and from the Fritzbox LAN go through the slow path. Internet traffic keeps FastTrack and keeps being shaped.
+
+## Applying It Safely
+
+This is the gateway router, so the change went through the same PR-and-plan workflow as all my [MikroTik firewall rules in Terraform](/blog/mikrotik-terraform-gitops-firewall-management/). The PR named what the plan had to show: one mangle rule created, one in-place update to the FastTrack rule, nothing else. A follow-up plan had to come back empty, so the negated addresses don't cause a permanent diff.
+
+The change touches only the forward chain and mangle, not the input chain, so it can't lock me out of the router. If it had misbehaved, the router would still have been reachable from the management and admin VLANs to revert it.
+
+Measured after the apply, traffic from the homelab to the Fritzbox LAN reached 156 Mbit/s, while real internet upload stays shaped at 68 Mbit/s.
+
+## What Changed
+
+- **A shaper shapes whatever crosses its interface.** If your ISP router's LAN hangs off the same port as your WAN, local traffic to it is capped at your internet upload rate.
+- **Exempt local traffic with a mark.** A queue tree that takes `no-mark` packets ignores anything marked, so one mangle rule creates the bypass.
+- **FastTrack skips mangle.** If the mark has to apply to long-lived flows, those flows must not be FastTracked. Exclude only them, not all WAN traffic.
+- **Confirm a bottleneck before blaming the server.** Delivered throughput flat at exactly 68 Mbit/s pointed straight at the queue, while disk, proxy and CPU were all idle.
+
+<NewsletterCTA />
