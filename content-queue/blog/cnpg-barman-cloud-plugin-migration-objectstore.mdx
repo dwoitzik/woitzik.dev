@@ -8,6 +8,8 @@ tags: ["Kubernetes", "PostgreSQL", "CloudNativePG", "Monitoring", "Homelab"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
 All five CloudNativePG clusters in my homelab archived WAL and took base backups with the operator's in-tree `spec.backup.barmanObjectStore`. That method is deprecated, and the admission webhook on my operator (1.30.1) warned that it goes away in 1.31.0. So on 2026-11-17 I moved every cluster to the Barman Cloud plugin, one cluster per PR, on the same bucket paths, and then lifted the Renovate hold on the operator. Two things bit me along the way: a sidecar that Kyverno rejected at admission, and a backup-age alert that read a freshly started sidecar's `0` as a backup from 1970.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
@@ -168,5 +170,7 @@ With `kubectl get cluster -n database -o jsonpath='{.items[*].spec.backup}'` ret
 - **Give the sidecar CPU and memory limits** in `instanceSidecarConfiguration` if a policy engine requires limits on init containers.
 - **Rewrite backup-age alerts** onto `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`, and treat `0` as its own case.
 - **Restore once before and once after the switch point** before you delete anything.
+
+**Further reading:** [Designing Data-Intensive Applications by Martin Kleppmann\*](/go/4aUtkCs) explains what WAL archiving and point-in-time recovery actually guarantee, which is worth knowing before you trust any backup method.
 
 <NewsletterCTA />

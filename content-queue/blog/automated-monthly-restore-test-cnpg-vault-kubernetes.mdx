@@ -8,6 +8,8 @@ tags: ["Kubernetes", "Backup", "PostgreSQL", "Vault", "Homelab"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
 My homelab has a CronJob called `monthly-restore-test`. On the 1st of every month at 06:00 it restores something from backup, checks it and pages me through ntfy if the check fails. For a long time "something" meant only Vault. The five CloudNativePG clusters, which hold most of the data I would actually miss, were never restored by anything automated. When I finally added a Postgres restore, triggering the job by hand showed that the Vault half had been broken too: it would have failed on every run since Vault moved to raft snapshots. This post covers both fixes and a third gap I closed the same day, the k3s datastore that had no copy off the Proxmox host.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
@@ -180,5 +182,7 @@ Both PRs list "trigger the job by hand and expect both PASS lines" as the check 
 - **Check where your cluster datastore lives.** If its only backup is on the same host as the VM, one disk failure takes both.
 
 If you run CNPG on k3s and haven't set up backups yet, [my CNPG setup post](/blog/cnpg-postgresql-operator-k3s/) covers the operator side.
+
+**Further reading:** [Designing Data-Intensive Applications by Martin Kleppmann\*](/go/4aUtkCs) is not a backup book, but its chapters on replication and recovery explain why a restore is the only test that proves a backup holds what you think it holds.
 
 <NewsletterCTA />

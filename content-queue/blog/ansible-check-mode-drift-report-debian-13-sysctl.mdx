@@ -8,6 +8,8 @@ tags: ["Ansible", "Homelab", "Debugging", "Monitoring"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
 Nothing in my homelab compared the hosts with the Ansible code. A merged role change reached a host only when someone ran the playbook. That is how #1115 was merged and never applied, and signups on the Vaultwarden standby on rpi-srv-02 stayed open for weeks. So I built a weekly `--check --diff` run of every playbook from the Proxmox host, with an ntfy message only when something drifts (ADR-084). For that to be worth reading, check mode itself had to stop lying. The first sweep found tasks that report a change on every run, and something worse: forwarding sysctls that had not survived a reboot, because Debian 13 no longer reads `/etc/sysctl.conf` at boot. rpi-srv-02 had come back up with IPv6 forwarding off.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
@@ -128,5 +130,7 @@ It routes to Discord with a 24h repeat; drift goes to ntfy. The ADR-030 standby 
 - **Check and apply with the same ansible-core version.** Modules can render files differently across versions.
 - **Do not `delegate_to` a bare IP.** It skips inventory vars, including `ansible_user`.
 - **Alert on the checker, not only on what it finds.** A silent drift report is only good news if you know it ran.
+
+**Further reading:** [The Phoenix Project by Gene Kim\*](/go/4f4RHQf) is a novel, but its point about unplanned work holds here: drift you don't measure turns into firefighting later, usually at the worst moment.
 
 <NewsletterCTA />

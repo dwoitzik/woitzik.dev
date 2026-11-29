@@ -7,6 +7,8 @@ tags: ["Kubernetes", "Backup", "Velero", "PostgreSQL"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
 On 2026-11-12 my R2 budget guard paused the offsite Velero schedule at 9.13 GiB of its 9 GiB cap. I had already shortened the offsite retention once for the same reason, three weeks earlier. This time I measured what one backup actually read: 11 GiB of raw volume data, and 8.8 GiB of that was Postgres data directories, mostly WAL. The databases inside them were 10 to 15 MB each. Worse, a file copy of a running Postgres is not a consistent backup, so all that space bought me no restorable database offsite. The fix: leave the database pods out of the offsite backup and send `pg_dump` archives instead, taken by a Velero pre-backup hook and checked with `pg_restore --list`.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
@@ -160,5 +162,7 @@ This is the second time a Velero backup "worked" without holding what I thought 
 - **Dump in a pre-backup hook** and validate the archive with `pg_restore --list` before replacing the previous one.
 - **Use `on-error: Continue` and alert on `PartiallyFailed`**, so one bad database does not cost you the dumps that worked.
 - **Restore a dump into the oldest server version you run.** That is how I found the `transaction_timeout` problem before I needed the backup.
+
+**Further reading:** [Designing Data-Intensive Applications by Martin Kleppmann\*](/go/4aUtkCs) explains why a database copy taken from under a running server is not the same as a consistent dump, which is the whole reason this setup uses `pg_dump`.
 
 <NewsletterCTA />

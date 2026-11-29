@@ -8,6 +8,8 @@ tags: ["Homelab", "Hardware", "Monitoring", "Debugging"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
 One of my Raspberry Pis has a USB SSD that holds the second copy of my photo library and the Litestream replicas of my Vaultwarden and Headscale databases. On 2026-11-19 at 05:16 the SSD's USB bridge, a JMicron JMS583 (`152d:0583`), aborted commands under UAS and dropped off the USB bus. ext4 put `/mnt/ssd` into emergency read-only mode. Every job that writes there stopped, and nothing told me. The filesystem stayed read-only for about 15 hours, although Prometheus had the answer the whole time. The fix was one kernel parameter, `usb-storage.quirks=152d:0583:u`, plus an alert I should have had from the start.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
@@ -134,5 +136,7 @@ What I did not record is the post-reboot check itself: there is no saved `lsusb 
 - **Ask what each backup alert actually measures.** Mine covered "too old after 36 hours" and "over 90 percent full". Neither covered "cannot write at all".
 
 The rest of my monitoring stack is described in [kube-prometheus-stack and Loki on k3s with Grafana SSO](/blog/kube-prometheus-loki-grafana-k3s/). This rule now sits in its silent-failure group, next to the backup checks that missed this one.
+
+**Hardware:** the Pis in this post are Raspberry Pi 4Bs; I started with the [db-tronic Raspberry Pi 4 (8GB) Starter Set\*](/go/4wNS0oI). The SSD bridge is the part to check before you buy: look up its USB ID and whether it needs a UAS quirk on the Pi.
 
 <NewsletterCTA />
