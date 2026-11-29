@@ -26,13 +26,31 @@ from collections import defaultdict
 
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
+import httplib2
+import threading
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from google_auth_httplib2 import AuthorizedHttp
 
 KEY = os.path.expanduser(os.environ.get("GSC_KEY", "~/.config/gsc/service-account.json"))
 SCOPES = ["https://www.googleapis.com/auth/webmasters.readonly"]
 
 
+def live_sitemap_urls():
+    # The live sitemap is the list Google actually sees; a local dist/ can be stale.
+    # One small fetch, well below anything that trips the Vercel challenge.
+    try:
+        resp, body = httplib2.Http(timeout=15).request("https://woitzik.dev/sitemap-0.xml")
+    except Exception:
+        return []
+    if resp.status != 200:
+        return []
+    return re.findall(r"<loc>([^<]+)</loc>", body.decode())
+
+
 def sitemap_urls():
-    urls = []
+    urls = live_sitemap_urls()
+    if urls:
+        return urls
     for f in glob.glob(os.path.join(os.path.dirname(__file__), "..", "dist", "sitemap-*.xml")):
         if f.endswith("sitemap-index.xml"):
             continue
@@ -50,7 +68,7 @@ def main():
     if not os.path.exists(KEY):
         sys.exit(f"service account key not found: {KEY}")
     creds = service_account.Credentials.from_service_account_file(KEY, scopes=SCOPES)
-    svc = build("searchconsole", "v1", credentials=creds, cache_discovery=False)
+    svc = build("searchconsole", "v1", http=AuthorizedHttp(creds, http=httplib2.Http(timeout=30)), cache_discovery=False)
 
     sites = [s["siteUrl"] for s in svc.sites().list().execute().get("siteEntry", [])]
     site = args.site or next((s for s in sites if "woitzik.dev" in s), None)
@@ -74,12 +92,28 @@ def main():
     if not urls:
         sys.exit("no sitemap in dist/, run npm run build first")
     groups, raw = defaultdict(list), {}
-    for i, u in enumerate(urls, 1):
-        res = svc.urlInspection().index().inspect(body={"inspectionUrl": u, "siteUrl": site}).execute()
-        idx = res.get("inspectionResult", {}).get("indexStatusResult", {})
-        raw[u] = idx
-        groups[idx.get("coverageState", "unknown")].append((u, idx.get("lastCrawlTime", "never")[:10]))
-        print(f"\rinspected {i}/{len(urls)}", end="", file=sys.stderr)
+    local = threading.local()
+
+    def inspect(u):
+        # httplib2 is not thread-safe: one client per worker thread, each with a
+        # socket timeout so a stalled request fails and is retried instead of hanging.
+        if not hasattr(local, "svc"):
+            http = AuthorizedHttp(creds, http=httplib2.Http(timeout=30))
+            local.svc = build("searchconsole", "v1", http=http, cache_discovery=False)
+        res = local.svc.urlInspection().index().inspect(
+            body={"inspectionUrl": u, "siteUrl": site}).execute(num_retries=3)
+        return u, res.get("inspectionResult", {}).get("indexStatusResult", {})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        futures = [pool.submit(inspect, u) for u in urls]
+        for i, fut in enumerate(as_completed(futures), 1):
+            try:
+                u, idx = fut.result()
+            except Exception as e:  # keep going, report the failure as its own state
+                u, idx = "?", {"coverageState": f"inspection error: {type(e).__name__}"}
+            raw[u] = idx
+            groups[idx.get("coverageState", "unknown")].append((u, idx.get("lastCrawlTime", "never")[:10]))
+            print(f"\rinspected {i}/{len(urls)}", end="", file=sys.stderr)
     print(file=sys.stderr)
     print("\nIndex status of sitemap URLs")
     for state, items in sorted(groups.items(), key=lambda kv: -len(kv[1])):
