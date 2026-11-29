@@ -1,12 +1,14 @@
 ---
 title: "Bitrot on the Backup Disk, Found by the First Verify Job"
 seoTitle: "PBS Verify Failed: ZFS Checksum Errors on a Single-Disk Pool"
-description: "The first run of a new Proxmox Backup Server verify job failed one of 148 snapshots. ZFS had a permanent error on that chunk, and nothing in my monitoring knew."
+description: "The first run of a new Proxmox Backup Server verify job failed one of 148 snapshots. ZFS had a permanent error on that chunk, and my monitoring never knew."
 date: "2027-04-23"
 tags: ["Proxmox", "Backup", "ZFS", "Monitoring", "Homelab"]
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
 For months my Proxmox Backup Server wrote a backup of every VM and container to a USB disk, and for months nothing ever read those backups back. When I finally added a weekly verify job, its first run failed. One snapshot out of 148 had a chunk that didn't match its checksum, and ZFS on the disk underneath had already recorded a permanent error for it.
 
@@ -16,7 +18,7 @@ Nothing had alerted on it. I had no ZFS health monitoring at all, only capacity 
 
 ## The Setup
 
-PBS runs on the Proxmox host. Its datastore lives on a ZFS pool called `archive`: one Seagate Expansion 2 TB USB disk, a single vdev, no redundancy. The same pool also holds Garage (the S3 backend for Postgres base backups, WAL, Velero and Loki) and about 1 TB of Jellyfin media.
+PBS runs on the Proxmox host. Its datastore lives on a ZFS pool called `archive`: one [Seagate Expansion 2 TB USB disk\*](/go/4vxwLpY), a single vdev, no redundancy. The same pool also holds Garage (the S3 backend for Postgres base backups, WAL, Velero and Loki) and about 1 TB of Jellyfin media.
 
 Until late November 2026, verification wasn't configured. `proxmox-backup-manager verify-job list` came back empty, and 146 of 148 snapshots had never been verified. Garbage collection was broken as well, which I'll get to.
 
@@ -115,7 +117,7 @@ That property is the documented opt-out, and unlike editing the cron file it sur
 
 ## What I Couldn't Fix in Software
 
-I tried to get SMART data off the disk too. The enclosure's USB bridge (`0bc2:2039`, `uas` driver) rejects ATA pass-through for every `smartctl -d` type I tried, including `sat`, `sat,12`, `sat,16` and `-T permissive`. So this disk has no SMART monitoring and won't get any.
+I tried to get SMART data off the disk too. The enclosure's USB bridge (`0bc2:2039`, `uas` driver) rejects ATA pass-through for every `smartctl -d` type I tried, including `sat`, `sat,12`, `sat,16` and `-T permissive`. Binding the device to `usb-storage` instead of `uas` (`usb-storage.quirks=0bc2:2039:u`) sometimes enables pass-through on Seagate bridges, but it needs a reboot or a re-plug of the disk that holds the pool, so I haven't tried it. Until then this disk has no SMART monitoring.
 
 The real fix is hardware: a second disk of at least 2 TB, attached as a mirror:
 
