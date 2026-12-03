@@ -4,6 +4,10 @@ description: "A 1 GiB memory limit set off a cascade: control-plane OOMKill, loa
 date: "2026-06-18"
 updated: "2026-12-03"
 tags: ["Kubernetes", "Homelab", "Debugging"]
+incident:
+  symptom: "Control-plane load average 90, Paperless OOMKilled 16 times, 1.2 million DNS queries a day."
+  cause: "A 1 GiB limit too low for OCR bursts, a k3s server node with no taint, a 30-second CoreDNS cache, and a Proxmox balloon minimum that left workers with 3.8 GiB allocatable."
+  fix: "Limit to 3 GiB, taint the server node, CoreDNS cache to 300 seconds, balloon floating to 8192 MB."
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";

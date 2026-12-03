@@ -1,0 +1,40 @@
+---
+interface Props {
+  incident: { symptom: string; cause: string; fix: string };
+  lang?: "en" | "de";
+}
+const { incident, lang = "en" } = Astro.props;
+const rows =
+  lang === "de"
+    ? [
+        ["Symptom", incident.symptom],
+        ["Ursache", incident.cause],
+        ["Fix", incident.fix],
+      ]
+    : [
+        ["Symptom", incident.symptom],
+        ["Root cause", incident.cause],
+        ["Fix", incident.fix],
+      ];
+---
+
+<aside
+  class="animate mt-6 border-l-2 border-zinc-950 dark:border-white pl-4"
+  aria-label={lang === "de" ? "Incident in Kurzform" : "Incident summary"}
+>
+  <p class="font-mono text-[0.7rem] uppercase tracking-wider text-zinc-500">
+    {lang === "de" ? "Incident in Kurzform" : "Incident report"}
+  </p>
+  <dl
+    class="mt-2 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[7rem_minmax(0,1fr)]"
+  >
+    {
+      rows.map(([label, value]) => (
+        <>
+          <dt class="font-mono text-xs leading-6 text-zinc-500">{label}</dt>
+          <dd class="leading-6 text-zinc-800 dark:text-zinc-200">{value}</dd>
+        </>
+      ))
+    }
+  </dl>
+</aside>

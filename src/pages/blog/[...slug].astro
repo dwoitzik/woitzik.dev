@@ -10,6 +10,7 @@ import ShareButtons from "@components/ShareButtons.astro";
 import AuthorBio from "@components/AuthorBio.astro";
 import FeedbackWidget from "@components/FeedbackWidget.astro";
 import SupportCTA from "@components/SupportCTA.astro";
+import IncidentSummary from "@components/IncidentSummary.astro";
 
 export async function getStaticPaths() {
   const posts = (await getCollection("blog"))
@@ -317,6 +318,11 @@ const breadcrumbLd = {
           <p class="animate mt-5 text-lg leading-relaxed text-zinc-700 dark:text-zinc-300">
             {post.data.description}
           </p>
+        )
+      }
+      {
+        post.data.incident && (
+          <IncidentSummary incident={post.data.incident} lang={lang} />
         )
       }
       {

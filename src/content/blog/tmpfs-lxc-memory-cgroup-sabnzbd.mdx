@@ -3,6 +3,10 @@ title: "A tmpfs Download Folder Took Down My Proxmox LXC: tmpfs Counts Against t
 description: "A 20 GB tmpfs behind a 4 GB LXC limit: one 8.9 GB download caused 8 million memory.high throttles. Why tmpfs is charged to the container's cgroup."
 date: "2026-11-25"
 tags: ["Proxmox", "Homelab", "Debugging", "Storage"]
+incident:
+  symptom: "Host load near 150, about 8 million memory.high throttle events and 130 threads in uninterruptible sleep."
+  cause: "tmpfs pages are charged to the memory cgroup of the writer: a 20 GB ramdisk sat behind a 4 GB LXC limit, and one 8.9 GB download filled it."
+  fix: "tmpfs cap to 10 GB and the LXC to 12 GB plus 4 GB swap, later the folder moved back to the HDD (ADR-073)."
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";

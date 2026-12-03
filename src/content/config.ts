@@ -18,6 +18,15 @@ const blog = defineCollection({
     // `lang: de` and point translationOf at the English slug they mirror.
     lang: z.enum(["en", "de"]).default("en"),
     translationOf: z.string().optional(),
+    // Incident write-ups: a short report block rendered under the H1. Every
+    // field must be stated in the post body itself; this only surfaces it.
+    incident: z
+      .object({
+        symptom: z.string(),
+        cause: z.string(),
+        fix: z.string(),
+      })
+      .optional(),
   }),
 });
 

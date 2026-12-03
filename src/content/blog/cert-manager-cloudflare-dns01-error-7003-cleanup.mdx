@@ -4,6 +4,10 @@ description: "cert-manager Cloudflare DNS-01 cleanup failed with error 7003 on D
 date: "2026-11-23"
 updated: "2026-12-03"
 tags: ["Kubernetes", "Cloudflare", "Security", "Debugging"]
+incident:
+  symptom: "Wildcard renewal stuck for weeks: DNS-01 cleanup failed with Cloudflare error 7003 on DELETE /zones//dns_records."
+  cause: "Cloudflare stopped returning zone_id on DNS records, so cert-manager built the delete URL with an empty zone ID (cert-manager#7540)."
+  fix: "Upgrade cert-manager to v1.19.6, which sets the zone ID from the zone lookup (#1020)."
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
