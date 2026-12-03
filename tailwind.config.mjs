@@ -12,13 +12,14 @@ export default {
       // moves every existing link, hover, border and card onto the same
       // palette without touching each component.
       colors: {
-        sky: colors.teal,
+        sky: colors.amber,
+        teal: colors.amber,
         neutral: colors.zinc,
         stone: colors.zinc,
       },
       fontFamily: {
-        sans: ["Inter", ...defaultTheme.fontFamily.sans],
-        mono: ["JetBrains Mono", ...defaultTheme.fontFamily.mono],
+        sans: ["IBM Plex Sans", ...defaultTheme.fontFamily.sans],
+        mono: ["IBM Plex Mono", ...defaultTheme.fontFamily.mono],
       },
     },
   },
