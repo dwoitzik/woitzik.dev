@@ -1,5 +1,7 @@
 ---
+import { Image } from "astro:assets";
 import { postText, type Lang } from "@lib/utils";
+import portrait from "../assets/david-woitzik.jpg";
 
 interface Props {
   lang?: Lang;
@@ -20,11 +22,14 @@ const author = {
 <div
   class="not-prose flex items-start gap-4 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white/60 dark:bg-white/[0.02] p-5"
 >
-  <div
-    class="shrink-0 grid size-12 place-items-center rounded-xl bg-zinc-950 dark:bg-white font-mono text-sm font-bold text-white dark:text-zinc-950"
-  >
-    DW
-  </div>
+  <Image
+    src={portrait}
+    alt="David Woitzik"
+    width={112}
+    height={112}
+    class="size-14 shrink-0 rounded-full object-cover"
+    loading="lazy"
+  />
   <div class="min-w-0">
     <p class="font-semibold text-black dark:text-white text-sm m-0">
       {author.name}
