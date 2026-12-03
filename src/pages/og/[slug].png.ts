@@ -55,7 +55,7 @@ export const GET: APIRoute = async ({ props }) => {
                 display: "flex",
                 width: "48px",
                 height: "3px",
-                backgroundColor: "#0ea5e9",
+                backgroundColor: "#d97706",
               },
               children: [],
             },

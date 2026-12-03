@@ -54,7 +54,7 @@ body {
 }
 
 ::selection {
-  @apply bg-teal-500/25 text-inherit;
+  @apply bg-accent-500/25 text-inherit;
 }
 
 main {
@@ -79,7 +79,7 @@ article:not(.not-prose) {
   @apply text-[1.0625rem] leading-[1.8];
   @apply prose-p:text-zinc-700 dark:prose-p:text-zinc-300;
   @apply prose-li:text-zinc-700 dark:prose-li:text-zinc-300;
-  @apply prose-li:my-1.5 prose-li:marker:text-teal-500;
+  @apply prose-li:my-1.5 prose-li:marker:text-accent-500;
   @apply prose-headings:font-semibold prose-headings:tracking-tight;
   @apply prose-headings:text-zinc-950 dark:prose-headings:text-white;
   @apply prose-headings:scroll-mt-24;
@@ -87,7 +87,7 @@ article:not(.not-prose) {
   @apply prose-h3:text-[1.2rem] prose-h3:mt-10 prose-h3:mb-3;
   @apply prose-strong:text-zinc-950 dark:prose-strong:text-white;
   @apply prose-hr:border-zinc-200 dark:prose-hr:border-zinc-800;
-  @apply prose-blockquote:border-l-2 prose-blockquote:border-teal-500;
+  @apply prose-blockquote:border-l-2 prose-blockquote:border-accent-500;
   @apply prose-blockquote:font-normal prose-blockquote:not-italic;
   @apply prose-blockquote:text-zinc-600 dark:prose-blockquote:text-zinc-400;
   @apply prose-blockquote:bg-zinc-100/70 dark:prose-blockquote:bg-white/[0.03];
@@ -248,13 +248,13 @@ article:not(.not-prose) > em {
 
 @layer utilities {
   article:not(.not-prose) a:not(:is(h1, h2, h3, h4) a):not(.not-prose a) {
-    @apply font-medium text-teal-700 dark:text-teal-400 underline underline-offset-[3px];
-    @apply decoration-teal-700/30 dark:decoration-teal-400/35;
+    @apply font-medium text-accent-700 dark:text-accent-400 underline underline-offset-[3px];
+    @apply decoration-accent-700/30 dark:decoration-accent-400/35;
     @apply transition-colors duration-300 ease-in-out;
   }
   article:not(.not-prose) a:not(:is(h1, h2, h3, h4) a):not(.not-prose a):hover {
-    @apply text-teal-800 dark:text-teal-300;
-    @apply decoration-teal-700/70 dark:decoration-teal-300/70;
+    @apply text-accent-800 dark:text-accent-300;
+    @apply decoration-accent-700/70 dark:decoration-accent-300/70;
   }
 
   /* Anchor links on headings */
@@ -263,7 +263,7 @@ article:not(.not-prose) > em {
   }
   article:not(.not-prose) :is(h1, h2, h3, h4):hover > a::after {
     content: " #";
-    @apply text-sky-500 opacity-60 text-base font-normal;
+    @apply text-accent-500 opacity-60 text-base font-normal;
   }
 
   /* Code block copy button */
@@ -333,7 +333,7 @@ html.dark #pagefind-search .pagefind-ui__search-input::placeholder {
 
 /* Global focus-visible ring */
 *:focus-visible {
-  @apply outline-2 outline-offset-2 outline-sky-500;
+  @apply outline-2 outline-offset-2 outline-accent-500;
 }
 
 .animate {

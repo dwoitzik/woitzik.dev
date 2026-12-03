@@ -14,9 +14,9 @@ const date = entry.data.date.toLocaleDateString("en-GB", {
 
 <article
   class:list={[
-    "not-prose group relative flex h-full flex-col rounded-xl border border-zinc-900/[0.08] bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-teal-500/40 dark:border-white/[0.08] dark:bg-white/[0.02]",
+    "not-prose group relative flex h-full flex-col rounded-xl border border-zinc-900/[0.08] bg-white p-5 transition-all hover:-translate-y-0.5 hover:border-accent-500/40 dark:border-white/[0.08] dark:bg-white/[0.02]",
     featured &&
-      "sm:p-7 bg-gradient-to-br from-white to-teal-50/50 dark:from-white/[0.03] dark:to-teal-400/[0.04]",
+      "sm:p-7 bg-gradient-to-br from-white to-accent-50/50 dark:from-white/[0.03] dark:to-accent-400/[0.04]",
   ]}
 >
   <div
@@ -27,7 +27,7 @@ const date = entry.data.date.toLocaleDateString("en-GB", {
   </div>
   <h2
     class:list={[
-      "mt-3 font-semibold leading-snug tracking-tight text-zinc-950 transition-colors group-hover:text-teal-700 dark:text-white dark:group-hover:text-teal-400",
+      "mt-3 font-semibold leading-snug tracking-tight text-zinc-950 transition-colors group-hover:text-accent-700 dark:text-white dark:group-hover:text-accent-400",
       featured ? "text-xl sm:text-2xl" : "text-base",
     ]}
   >

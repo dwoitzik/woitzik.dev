@@ -222,7 +222,7 @@ const breadcrumbLd = {
   <!-- Reading progress bar -->
   <div
     id="reading-progress"
-    class="fixed top-0 left-0 h-[2px] bg-sky-500 z-[60] transition-[width] duration-75 ease-out pointer-events-none"
+    class="fixed top-0 left-0 h-[2px] bg-accent-500 z-[60] transition-[width] duration-75 ease-out pointer-events-none"
     style="width: 0%"
   >
   </div>
@@ -331,7 +331,7 @@ const breadcrumbLd = {
             {post.data.tags.map((tag) => (
               <a
                 href={`/blog/tag/${tagSlug(tag)}/`}
-                class="rounded-md border border-zinc-900/10 dark:border-white/10 px-2 py-0.5 text-xs text-zinc-600 dark:text-zinc-400 hover:border-teal-500/50 hover:text-teal-700 dark:hover:text-teal-400 transition-colors"
+                class="rounded-md border border-zinc-900/10 dark:border-white/10 px-2 py-0.5 text-xs text-zinc-600 dark:text-zinc-400 hover:border-accent-500/50 hover:text-accent-700 dark:hover:text-accent-400 transition-colors"
               >
                 {tag}
               </a>
@@ -385,9 +385,9 @@ const breadcrumbLd = {
                 {related.map((p) => (
                   <a
                     href={`/blog/${p.slug}/`}
-                    class="group flex flex-col rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-white/[0.02] p-4 transition-all hover:-translate-y-0.5 hover:border-teal-500/40"
+                    class="group flex flex-col rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-white/[0.02] p-4 transition-all hover:-translate-y-0.5 hover:border-accent-500/40"
                   >
-                    <h3 class="text-sm font-semibold leading-snug text-zinc-950 transition-colors group-hover:text-teal-700 dark:text-white dark:group-hover:text-teal-400">
+                    <h3 class="text-sm font-semibold leading-snug text-zinc-950 transition-colors group-hover:text-accent-700 dark:text-white dark:group-hover:text-accent-400">
                       {p.data.title}
                     </h3>
                     <p class="mt-2 line-clamp-3 text-xs leading-relaxed">
@@ -423,12 +423,12 @@ const breadcrumbLd = {
               {prev ? (
                 <a
                   href={`/blog/${prev.slug}/`}
-                  class="group flex flex-col gap-1 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] p-4 text-sm transition-colors hover:border-teal-500/40"
+                  class="group flex flex-col gap-1 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] p-4 text-sm transition-colors hover:border-accent-500/40"
                 >
                   <span class="text-xs uppercase tracking-wider text-zinc-500">
                     {text.previous}
                   </span>
-                  <span class="font-medium leading-snug text-zinc-950 transition-colors group-hover:text-teal-700 dark:text-white dark:group-hover:text-teal-400">
+                  <span class="font-medium leading-snug text-zinc-950 transition-colors group-hover:text-accent-700 dark:text-white dark:group-hover:text-accent-400">
                     &larr; {prev.data.title}
                   </span>
                 </a>
@@ -436,12 +436,12 @@ const breadcrumbLd = {
               {next && (
                 <a
                   href={`/blog/${next.slug}/`}
-                  class="group flex flex-col gap-1 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] p-4 text-sm text-right transition-colors hover:border-teal-500/40 sm:col-start-2"
+                  class="group flex flex-col gap-1 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] p-4 text-sm text-right transition-colors hover:border-accent-500/40 sm:col-start-2"
                 >
                   <span class="text-xs uppercase tracking-wider text-zinc-500">
                     {text.next}
                   </span>
-                  <span class="font-medium leading-snug text-zinc-950 transition-colors group-hover:text-teal-700 dark:text-white dark:group-hover:text-teal-400">
+                  <span class="font-medium leading-snug text-zinc-950 transition-colors group-hover:text-accent-700 dark:text-white dark:group-hover:text-accent-400">
                     {next.data.title} &rarr;
                   </span>
                 </a>

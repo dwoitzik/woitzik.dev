@@ -23,13 +23,13 @@ const { posts, showTags = true, showTranslationLink = false } = Astro.props;
           </div>
         </div>
         <div class="min-w-0">
-          <h3 class="text-base font-semibold leading-snug text-zinc-950 transition-colors group-hover:text-teal-700 dark:text-white dark:group-hover:text-teal-400 sm:text-lg">
+          <h3 class="text-base font-semibold leading-snug text-zinc-950 transition-colors group-hover:text-accent-700 dark:text-white dark:group-hover:text-accent-400 sm:text-lg">
             <a
               href={`/blog/${post.slug}/`}
               class="after:absolute after:inset-0"
             >
               {post.data.pinned && (
-                <span class="mr-2 rounded bg-teal-500/10 px-1.5 py-0.5 align-middle text-[0.65rem] font-semibold uppercase tracking-wider text-teal-700 dark:text-teal-400">
+                <span class="mr-2 rounded bg-accent-500/10 px-1.5 py-0.5 align-middle text-[0.65rem] font-semibold uppercase tracking-wider text-accent-700 dark:text-accent-400">
                   Pinned
                 </span>
               )}
@@ -53,7 +53,7 @@ const { posts, showTags = true, showTranslationLink = false } = Astro.props;
               {showTranslationLink && post.data.translationOf && (
                 <a
                   href={`/blog/${post.data.translationOf}/`}
-                  class="relative z-10 ml-1 text-xs font-medium text-teal-700 hover:underline dark:text-teal-400"
+                  class="relative z-10 ml-1 text-xs font-medium text-accent-700 hover:underline dark:text-accent-400"
                 >
                   English original &rarr;
                 </a>
