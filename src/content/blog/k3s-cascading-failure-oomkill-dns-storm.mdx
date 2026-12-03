@@ -2,7 +2,7 @@
 title: "How a 1 GiB Memory Limit Took Down My Entire k3s Cluster"
 description: "A 1 GiB memory limit set off a cascade: control-plane OOMKill, load average 90, 1.2M DNS queries a day and wrong kubelet allocatable memory. The post-mortem."
 date: "2026-06-18"
-updated: "2026-11-04"
+updated: "2026-12-03"
 tags: ["Kubernetes", "Homelab", "Debugging"]
 ---
 
@@ -71,16 +71,18 @@ env:
 
 When I checked where Paperless was running, it was on `vm-srv-k3s-11`, the control plane.
 
-In a standard k3s setup, the control plane has a `node-role.kubernetes.io/control-plane:NoSchedule` taint. User workloads shouldn't land there. But somewhere along the way, the Paperless deployment had picked up a toleration:
+Unlike kubeadm, k3s does not taint its server nodes by default: a fresh k3s control plane accepts any workload, and mine had no taint. Earlier that day I had even given the Paperless deployment a toleration for the control-plane taint, on the reasoning that the node had 12 GB of RAM free:
 
 ```yaml
 tolerations:
-  - operator: Exists
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
 ```
 
-`operator: Exists` with no `key` or `effect` matches **every taint on every node**, including `NoSchedule` on the control plane. The pod scheduled there, and every OOMKill → restart cycle added another spike of CPU load to a node already running the k3s server (API server and its SQLite datastore), CoreDNS, kube-proxy, and Longhorn replica management.
+On an untainted node that toleration changed nothing. It only recorded that I was fine with Paperless running there, and nothing stopped the scheduler from placing it there. Every OOMKill → restart cycle then added another spike of CPU load to a node already running the k3s server (API server and its SQLite datastore), CoreDNS, kube-proxy, and Longhorn replica management.
 
-I removed the blanket toleration entirely. Paperless has no reason to run on the control plane.
+I removed the toleration, tainted `vm-srv-k3s-11` with `NoSchedule` and moved the app workloads to the two workers. Keeping apps off a k3s server is a decision you make yourself, with a taint you set. Free RAM on a node is not a reason to put applications next to the API server.
 
 With the toleration removed and the memory limit raised, load on `vm-srv-k3s-11` dropped from 90 to 1.04 immediately. But two more problems had already developed in the background.
 
@@ -199,13 +201,13 @@ Scheduler thinks workers have less capacity → over-schedules control-plane
 (back to top)
 ```
 
-Each failure made the next one worse. Raising the memory limit without fixing the toleration would have helped Paperless but left the control plane overloaded. Fixing the toleration without fixing the balloon minimum would have moved the problem to a worker node with 3.8 GiB of visible capacity. The DNS storm was a side effect of the restart churn, but the 30-second cache would have caused its own trouble as the cluster grew.
+Each failure made the next one worse. Raising the memory limit without moving Paperless off the control plane would have helped Paperless but left the control plane overloaded. Fixing the placement without fixing the balloon minimum would have moved the problem to a worker node with 3.8 GiB of visible capacity. The DNS storm was a side effect of the restart churn, but the 30-second cache would have caused its own trouble as the cluster grew.
 
 ## What Would Have Caught This Earlier
 
 A few things would have surfaced these issues before they compounded:
 
-**1. OOMKill alerting.** Paperless had a limit; it was just too low, so a "require limits" admission policy would not have caught it. An alert on `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}` would have fired on the first OOMKill instead of me finding the sixteenth. An admission policy that rejects blanket `operator: Exists` tolerations outside `kube-system` would have stopped failure 2 outright.
+**1. OOMKill alerting.** Paperless had a limit; it was just too low, so a "require limits" admission policy would not have caught it. An alert on `kube_pod_container_status_last_terminated_reason{reason="OOMKilled"}` would have fired on the first OOMKill instead of me finding the sixteenth. A control-plane taint from day one, plus an admission policy that rejects tolerations for it outside `kube-system`, would have stopped failure 2 outright.
 
 **2. Control-plane taint monitoring.** A simple alert on `kube_pod_info{node="vm-srv-k3s-11"} unless kube_pod_info{namespace="kube-system"}` would have fired the moment a user workload landed on the control plane.
 
@@ -218,7 +220,7 @@ None of these are exotic; they're standard practice in production clusters. Home
 | Problem | Root Cause | Fix |
 |---|---|---|
 | OOMKill × 16 | 1 GiB limit too low for Tesseract burst | Limit → 3 GiB, workers → 2 |
-| Control-plane load 90 | `tolerations: operator: Exists` | Remove blanket toleration |
+| Control-plane load 90 | Server node had no taint, Paperless landed on it | Taint the server node, remove the toleration |
 | 1.2M DNS queries/day | CoreDNS TTL 30s + OOM-induced restart churn | CoreDNS cache → 300s, AdGuard optimistic + 64 MiB |
 | 3.8 GiB allocatable | Proxmox balloon min 4096 MB, kubelet reads at startup | `floating = 8192` in Terraform |
 
