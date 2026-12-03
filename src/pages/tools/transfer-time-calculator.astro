@@ -110,7 +110,7 @@ const defaultReal = defaultTheoretical / (DEFAULT_EFFICIENCY / 100);
           step="any"
           inputmode="decimal"
           value={DEFAULT_TB}
-          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-sky-500 transition-colors"
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
         />
       </div>
       <div class="space-y-1.5">
@@ -122,7 +122,7 @@ const defaultReal = defaultTheoretical / (DEFAULT_EFFICIENCY / 100);
         </label>
         <select
           id="unit"
-          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-sky-500 transition-colors"
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
         >
           <option value="1e12" selected>terabytes (TB)</option>
           <option value="1e9">gigabytes (GB)</option>
@@ -138,7 +138,7 @@ const defaultReal = defaultTheoretical / (DEFAULT_EFFICIENCY / 100);
         </label>
         <select
           id="efficiency"
-          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-sky-500 transition-colors"
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
         >
           <option value="100">100% (theoretical ceiling)</option>
           <option value="90">90%</option>
@@ -156,7 +156,7 @@ const defaultReal = defaultTheoretical / (DEFAULT_EFFICIENCY / 100);
       <select
         id="link"
         aria-describedby="link-hint"
-        class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-sky-500 dark:focus:border-sky-500 transition-colors"
+        class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
       >
         {
           LINKS.map((link) => (
@@ -176,7 +176,7 @@ const defaultReal = defaultTheoretical / (DEFAULT_EFFICIENCY / 100);
   </div>
 
   <div
-    class="p-5 rounded-xl border border-sky-200 dark:border-sky-900 bg-sky-50 dark:bg-sky-950/40"
+    class="p-5 rounded-xl border border-accent-200 dark:border-accent-900 bg-accent-50 dark:bg-accent-950/40"
     aria-live="polite"
   >
     <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">

@@ -15,13 +15,13 @@ const pinned = "pinned" in entry.data ? entry.data.pinned : false;
 
 <a
   href={`/${entry.collection}/${entry.slug}/`}
-  class="relative group flex flex-nowrap min-w-0 py-4 px-4 pr-11 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-white/[0.02] hover:border-teal-500/40 hover:text-zinc-950 dark:hover:text-white transition-colors duration-300 ease-in-out"
+  class="relative group flex flex-nowrap min-w-0 py-4 px-4 pr-11 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-white/[0.02] hover:border-accent-500/40 hover:text-zinc-950 dark:hover:text-white transition-colors duration-300 ease-in-out"
 >
   <div class="flex flex-col flex-1 min-w-0">
     <div class="flex items-center gap-2 flex-wrap">
       {
         pinned && (
-          <span class="text-[0.6rem] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-700 dark:text-sky-400 shrink-0">
+          <span class="text-[0.6rem] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-accent-500/10 text-accent-700 dark:text-accent-400 shrink-0">
             Pinned
           </span>
         )

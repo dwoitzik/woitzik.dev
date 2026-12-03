@@ -5,8 +5,8 @@ import "@fontsource/ibm-plex-sans/latin-500.css";
 import "@fontsource/ibm-plex-sans/latin-600.css";
 import "@fontsource/ibm-plex-sans/latin-700.css";
 import "@fontsource/ibm-plex-mono/latin-400.css";
-import inter400 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2";
-import inter600 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2";
+import plex400 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2";
+import plex600 from "@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2";
 
 import { ClientRouter } from "astro:transitions";
 import { SITE } from "@consts";
@@ -93,8 +93,8 @@ const hreflangLinks = alternates.length
 <meta name="theme-color" content="#d97706" />
 
 <!-- Font preloads -->
-<link rel="preload" href={inter400} as="font" type="font/woff2" crossorigin />
-<link rel="preload" href={inter600} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={plex400} as="font" type="font/woff2" crossorigin />
+<link rel="preload" href={plex600} as="font" type="font/woff2" crossorigin />
 
 <!-- Canonical URL. A noindex page (404, search, subscribed) gets none: a
      canonical asks the crawler to index that URL, which contradicts the robots

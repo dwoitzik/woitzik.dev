@@ -69,9 +69,9 @@ const jsonLd = {
         tools.map((tool) => (
           <a
             href={tool.href}
-            class="group flex gap-4 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-white/[0.02] p-5 sm:p-6 transition-all hover:-translate-y-0.5 hover:border-teal-500/40"
+            class="group flex gap-4 rounded-xl border border-zinc-900/[0.08] dark:border-white/[0.08] bg-white dark:bg-white/[0.02] p-5 sm:p-6 transition-all hover:-translate-y-0.5 hover:border-accent-500/40"
           >
-            <div class="grid size-11 shrink-0 place-items-center rounded-lg bg-teal-500/10 text-teal-700 dark:text-teal-400">
+            <div class="grid size-11 shrink-0 place-items-center rounded-lg bg-accent-500/10 text-accent-700 dark:text-accent-400">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 width="20"
@@ -88,7 +88,7 @@ const jsonLd = {
             </div>
             <div class="min-w-0">
               <p class="font-mono text-xs text-zinc-500">{tool.context}</p>
-              <h2 class="mt-1 font-semibold text-zinc-950 transition-colors group-hover:text-teal-700 dark:text-white dark:group-hover:text-teal-400">
+              <h2 class="mt-1 font-semibold text-zinc-950 transition-colors group-hover:text-accent-700 dark:text-white dark:group-hover:text-accent-400">
                 {tool.name}
               </h2>
               <p class="mt-1.5 text-sm leading-relaxed">{tool.description}</p>
