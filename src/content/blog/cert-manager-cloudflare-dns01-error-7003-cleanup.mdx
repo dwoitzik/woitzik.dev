@@ -2,7 +2,7 @@
 title: "cert-manager Cloudflare DNS-01: Cleanup Fails with Error 7003"
 description: "cert-manager Cloudflare DNS-01 cleanup failed with error 7003 on DELETE /zones//dns_records. Why the zone ID was empty and how v1.19.6 fixed my wildcard."
 date: "2026-11-23"
-updated: "2026-11-25"
+updated: "2026-12-03"
 tags: ["Kubernetes", "Cloudflare", "Security", "Debugging"]
 ---
 
@@ -97,7 +97,7 @@ The fix is [cert-manager#7549](https://github.com/cert-manager/cert-manager/pull
 
 ## The Fix: Upgrade to v1.19.6 (#1020)
 
-My cluster runs Kubernetes 1.31. According to the [cert-manager supported releases page](https://cert-manager.io/docs/releases/), 1.19 is the last line that supports it (1.31 to 1.35): 1.20 needs 1.32 or newer, and 1.21 needs 1.33. v1.19.6 is the newest 1.19 patch, and 1.19 itself reached end of life on July 8, 2026, so this upgrade buys time rather than a supported state. The real follow-up is a Kubernetes upgrade. The ArgoCD Application changed in three places:
+At the time, my cluster ran Kubernetes 1.31. According to the [cert-manager supported releases page](https://cert-manager.io/docs/releases/), 1.19 is the last line that supports it (1.31 to 1.35): 1.20 needs 1.32 or newer, and 1.21 needs 1.33. v1.19.6 is the newest 1.19 patch, and 1.19 itself reached end of life on July 8, 2026, so this upgrade bought time rather than a supported state. The real follow-up was a Kubernetes upgrade, done ten days later: k3s went to 1.34 in three minor steps on November 15 and 16 (#1187, #1192, #1201), and cert-manager followed to v1.20.5 and then v1.21.3 (#1203, #1205). The ArgoCD Application for the 1.19.6 fix changed in three places:
 
 ```yaml
   source:
