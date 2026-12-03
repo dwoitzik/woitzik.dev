@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """List dev.to comments on my articles that still need an answer.
 
-A comment counts as open when it was written by someone else and nobody in
-its reply subtree is me. Uses only the public Forem API (no key needed).
+A comment counts as open when it was written by someone else and has no
+direct reply from me. A reply of mine deeper in the thread (to someone else
+who answered first) does not count: the original question is still open. Uses only the public Forem API (no key needed).
 
     python3 scripts/devto-comments.py            # open comments from the last 30 days
     python3 scripts/devto-comments.py --open-days 0   # every open comment, any age
@@ -19,6 +20,9 @@ import time
 import urllib.request
 
 USER = "dwoitzik"
+# Comment id_codes that are handled even without a direct reply (answered
+# elsewhere in the thread, or not worth a reply). One per line, # comments ok.
+IGNORE_FILE = __import__("pathlib").Path(__file__).with_name("devto-comments-ignore.txt")
 UA = {"User-Agent": "woitzik-dev-comment-check"}
 
 
@@ -39,7 +43,7 @@ def walk(c, depth=0):
 
 
 def answered(c):
-    return any(ch["user"]["username"] == USER for ch, _ in walk(c) if ch is not c)
+    return any(ch["user"]["username"] == USER for ch in c.get("children", []))
 
 
 def main():
@@ -56,6 +60,9 @@ def main():
             break
         page += 1
 
+    ignore = set()
+    if IGNORE_FILE.exists():
+        ignore = {l.split("#")[0].strip() for l in IGNORE_FILE.read_text().splitlines()} - {""}
     since = dt.date.today() - dt.timedelta(days=args.days)
     open_since = dt.date.today() - dt.timedelta(days=args.open_days) if args.open_days else dt.date.min
     open_items, recent = [], []
@@ -67,7 +74,7 @@ def main():
                 if c["user"]["username"] == USER:
                     continue
                 row = (c["created_at"][:10], a["title"], a["url"], c["user"]["username"], c["id_code"], text(c))
-                if not answered(c) and dt.date.fromisoformat(c["created_at"][:10]) >= open_since:
+                if c["id_code"] not in ignore and not answered(c) and dt.date.fromisoformat(c["created_at"][:10]) >= open_since:
                     open_items.append(row)
                 if args.days and dt.date.fromisoformat(c["created_at"][:10]) >= since:
                     recent.append(row)
