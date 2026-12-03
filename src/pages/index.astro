@@ -32,6 +32,14 @@ const certs = (await getCollection("certs"))
 const modules = products.filter((p) => p.available);
 const latest = blog.slice(0, 5);
 
+// Newest post with an incident block, else the newest Debugging post.
+const byDate = [...blog].sort(
+  (a, b) => b.data.date.valueOf() - a.data.date.valueOf(),
+);
+const lastIncident =
+  byDate.find((p) => p.data.incident) ??
+  byDate.find((p) => p.data.tags?.includes("Debugging"));
+
 // Every figure here is counted from the content collections at build time,
 // so it can't drift from what the site actually contains.
 const stats = [
@@ -60,22 +68,11 @@ const viewAll =
 <PageLayout title={HOME.TITLE} description={HOME.DESCRIPTION}>
   <Container>
     <!-- Hero -->
-    <section class="relative">
-      <div
-        class="pointer-events-none absolute -top-24 left-1/2 -z-10 h-72 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-teal-500/10 blur-3xl dark:bg-teal-400/[0.07]"
-        aria-hidden="true"
-      >
-      </div>
-
+    <section>
       <div class="animate">
-        <p
-          class="inline-flex items-center gap-2 rounded-full border border-zinc-900/10 dark:border-white/10 bg-white/70 dark:bg-white/[0.03] px-3 py-1 text-xs font-medium text-zinc-600 dark:text-zinc-400"
-        >
-          <span class="size-1.5 rounded-full bg-teal-500"></span>
-          Hybrid Cloud Engineer
-        </p>
+        <p class="font-mono text-sm text-zinc-500">Hybrid Cloud Engineer</p>
         <h1
-          class="mt-5 text-4xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-5xl"
+          class="mt-2 text-4xl font-bold tracking-tight text-zinc-950 dark:text-white sm:text-5xl"
         >
           David Woitzik
         </h1>
@@ -128,31 +125,32 @@ const viewAll =
         </a>
       </div>
 
-      <dl
-        class="animate mt-12 grid grid-cols-3 divide-x divide-zinc-900/[0.07] dark:divide-white/[0.07] rounded-xl border border-zinc-900/[0.07] dark:border-white/[0.07] bg-white/60 dark:bg-white/[0.02]"
-      >
-        {
-          stats.map((s) => (
-            <div class="px-4 py-4 sm:px-6">
-              <dt class="sr-only">{s.label}</dt>
-              <dd class="text-2xl font-semibold tracking-tight text-zinc-950 dark:text-white tabular-nums">
-                {s.value}
-              </dd>
-              <dd class="mt-0.5 text-xs leading-snug sm:text-sm">{s.label}</dd>
-            </div>
-          ))
-        }
-      </dl>
+      {
+        lastIncident && (
+          <a
+            href={`/blog/${lastIncident.slug}/`}
+            class="animate group mt-12 block max-w-2xl border-l-2 border-zinc-950 pl-4 dark:border-white"
+          >
+            <p class="font-mono text-xs text-zinc-500">
+              Latest incident write-up /{" "}
+              {lastIncident.data.date.toISOString().slice(0, 10)}
+            </p>
+            <p class="mt-1 font-semibold leading-snug text-zinc-950 group-hover:underline dark:text-white">
+              {lastIncident.data.title}
+            </p>
+            <p class="mt-1 line-clamp-2 text-sm leading-relaxed">
+              {lastIncident.data.incident?.cause ??
+                lastIncident.data.description}
+            </p>
+          </a>
+        )
+      }
 
-      <ul class="animate mt-6 flex flex-wrap gap-2" aria-label="Tech stack">
-        {
-          stack.map((name) => (
-            <li class="rounded-md border border-zinc-900/[0.08] dark:border-white/[0.08] px-2.5 py-1 font-mono text-xs text-zinc-600 dark:text-zinc-400">
-              {name}
-            </li>
-          ))
-        }
-      </ul>
+      <p class="animate mt-6 font-mono text-xs text-zinc-500">
+        {stats.map((s) => `${s.value} ${s.label}`).join(" / ")}
+        <span aria-hidden="true"> // </span>
+        {stack.join(", ")}
+      </p>
     </section>
 
     <div class="mt-20 space-y-20">
