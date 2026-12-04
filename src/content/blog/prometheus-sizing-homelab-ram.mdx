@@ -113,16 +113,16 @@ prometheus:
 
 The current numbers, read from Prometheus itself on 2026-11-04:
 
-| Metric | Value |
-|---|---|
-| Scrape targets | 39 (25 jobs) |
-| Head series | ~204,000 |
-| Samples appended | ~3,800/s |
-| Resident memory (process) | ~1.1GB |
-| Container working set | ~1.7GB now, ~1.9GB peak over 14 days |
-| Memory limit | 2Gi |
-| TSDB on disk | ~10.9GB blocks + ~0.2GB WAL |
-| Oldest data | 21 days |
+| Metric                    | Value                                |
+| ------------------------- | ------------------------------------ |
+| Scrape targets            | 39 (25 jobs)                         |
+| Head series               | ~204,000                             |
+| Samples appended          | ~3,800/s                             |
+| Resident memory (process) | ~1.1GB                               |
+| Container working set     | ~1.7GB now, ~1.9GB peak over 14 days |
+| Memory limit              | 2Gi                                  |
+| TSDB on disk              | ~10.9GB blocks + ~0.2GB WAL          |
+| Oldest data               | 21 days                              |
 
 The working set includes page cache from memory-mapped blocks, which the kernel can reclaim, so it overstates what Prometheus strictly needs. Still, a 14-day peak at roughly 88% of the limit is not much headroom. If series count grows, the 2Gi limit is the next thing to revisit, together with trimming the kubelet and API server histograms.
 

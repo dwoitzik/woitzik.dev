@@ -22,12 +22,12 @@ The goal: bring Vault's configuration, not its secret values, under Terraform. S
 
 The hardest part of Terraforming Vault is knowing what NOT to Terraform:
 
-| In scope (configuration) | Out of scope (stays manual) |
-|---|---|
-| Vault policies | Actual secret values (`secret/<app>/*`) |
-| Auth methods (Kubernetes auth) | Unseal keys, root tokens |
-| Secrets engine mount config | Vault server config (Helm, Raft) |
-| Auth roles and bindings | TLS (currently disabled) |
+| In scope (configuration)       | Out of scope (stays manual)             |
+| ------------------------------ | --------------------------------------- |
+| Vault policies                 | Actual secret values (`secret/<app>/*`) |
+| Auth methods (Kubernetes auth) | Unseal keys, root tokens                |
+| Secrets engine mount config    | Vault server config (Helm, Raft)        |
+| Auth roles and bindings        | TLS (currently disabled)                |
 
 **Secret values stay in Ansible Vault.** Terraform manages configuration, never secret data. The Ansible Vault file (`ansible/group_vars/all/vault.yml`) is the durable source, and ESO syncs from Vault to Kubernetes Secrets. If Terraform state is lost, you re-import the config. No secrets leak.
 
@@ -134,24 +134,24 @@ The staged approach means you can stop at any stage. If Stage 3 (auth method) ma
 
 Each stage takes 5-20 minutes and is independently reversible. Total: about an hour.
 
-| Stage | Time | Impact |
-|---|---|---|
-| 1. Policies | 15 min | Zero: read-only import |
-| 2. KV mount | 5 min | Zero: config import |
-| 3. K8s auth | 10 min | Zero if import-only |
-| 4. Auth roles | 15 min | Zero if import-only |
-| 6. App policies | 20 min | Zero: additive |
+| Stage           | Time   | Impact                 |
+| --------------- | ------ | ---------------------- |
+| 1. Policies     | 15 min | Zero: read-only import |
+| 2. KV mount     | 5 min  | Zero: config import    |
+| 3. K8s auth     | 10 min | Zero if import-only    |
+| 4. Auth roles   | 15 min | Zero if import-only    |
+| 6. App policies | 20 min | Zero: additive         |
 
 **If any stage shows unexpected drift**: STOP, investigate, do not apply. The diff tells you exactly what's different. Fix it in git or in Vault, then re-plan.
 
 ## What Stays Manual Longest
 
-| Item | Why | When to revisit |
-|---|---|---|
-| Secret values | Ansible Vault is the durable source | Never; this is the correct pattern |
-| Vault server config | Managed by ArgoCD + Helm | When Vault moves to a non-ArgoCD install |
-| Unseal keys / root tokens | Security-sensitive, manual by design | Never |
-| Vault upgrades | Renovate handles via PR | Ongoing |
+| Item                      | Why                                  | When to revisit                          |
+| ------------------------- | ------------------------------------ | ---------------------------------------- |
+| Secret values             | Ansible Vault is the durable source  | Never; this is the correct pattern       |
+| Vault server config       | Managed by ArgoCD + Helm             | When Vault moves to a non-ArgoCD install |
+| Unseal keys / root tokens | Security-sensitive, manual by design | Never                                    |
+| Vault upgrades            | Renovate handles via PR              | Ongoing                                  |
 
 ---
 

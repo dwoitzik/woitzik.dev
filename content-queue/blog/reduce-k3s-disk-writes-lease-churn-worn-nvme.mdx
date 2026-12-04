@@ -79,10 +79,10 @@ Live verification right after the merge showed two of the four changes had not l
 
 I compared node_exporter's write rate, averaged over 7 days, for the week ending 2026-11-04 and the week ending 2026-11-12, both sampled at noon UTC:
 
-| Disk | Week to 11-04 | Week to 11-12 | Change |
-|---|---|---|---|
-| k3s server VM, `sda` (holds `/var/lib/rancher` and `state.db`) | 0.326 MB/s | 0.281 MB/s | about 14% lower |
-| Proxmox host NVMe, `nvme0n1` | 1.554 MB/s | 1.396 MB/s | about 10% lower |
+| Disk                                                           | Week to 11-04 | Week to 11-12 | Change          |
+| -------------------------------------------------------------- | ------------- | ------------- | --------------- |
+| k3s server VM, `sda` (holds `/var/lib/rancher` and `state.db`) | 0.326 MB/s    | 0.281 MB/s    | about 14% lower |
+| Proxmox host NVMe, `nvme0n1`                                   | 1.554 MB/s    | 1.396 MB/s    | about 10% lower |
 
 On the host that is roughly 134 GB a day down to 121 GB a day. The query is a plain rate over the window:
 

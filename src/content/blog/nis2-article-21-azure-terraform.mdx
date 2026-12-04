@@ -37,28 +37,28 @@ A well-built Azure Hub & Spoke environment managed with Terraform addresses all 
 
 ## Mapping NIS2 Requirements to Azure Architecture
 
-| NIS2 Article 21 Requirement | Azure Control |
-|---|---|
-| Network Segmentation | Hub & Spoke VNet topology<br />NSG with Default-Deny |
-| Access Control (Network) | Azure Firewall + Forced Tunneling<br />Private Endpoints (no public access) |
-| Access Control (Identity) | Managed Identities + RBAC<br />`local_auth_enabled = false` |
-| Minimize Attack Surface | `public_network_access_enabled = false`<br />Private DNS Zones |
-| Auditability | Terraform IaC (version-controlled)<br />Azure Policy compliance reporting |
+| NIS2 Article 21 Requirement | Azure Control                                                               |
+| --------------------------- | --------------------------------------------------------------------------- |
+| Network Segmentation        | Hub & Spoke VNet topology<br />NSG with Default-Deny                        |
+| Access Control (Network)    | Azure Firewall + Forced Tunneling<br />Private Endpoints (no public access) |
+| Access Control (Identity)   | Managed Identities + RBAC<br />`local_auth_enabled = false`                 |
+| Minimize Attack Surface     | `public_network_access_enabled = false`<br />Private DNS Zones              |
+| Auditability                | Terraform IaC (version-controlled)<br />Azure Policy compliance reporting   |
 
 How those controls line up with the actual points of Article 21(2):
 
-| Article 21(2) point | Directive wording (short) | Controls in this article |
-|---|---|---|
-| (a) | Risk analysis and information system security policies | Supports it; the policy itself is organizational |
-| (b) | Incident handling | Firewall and NSG logs as detection and investigation data |
-| (c) | Business continuity, backup, disaster recovery | Not covered here |
-| (d) | Supply chain security | Not covered here |
-| (e) | Security in acquisition, development and maintenance | Version-controlled, reviewed IaC changes |
-| (f) | Assessing effectiveness of risk-management measures | Azure Policy compliance reporting |
-| (g) | Cyber hygiene and training | Not covered here |
-| (h) | Cryptography and encryption | TLS to Private Endpoints; key management is out of scope |
-| (i) | HR security, access control policies, asset management | Segmentation, Default-Deny NSGs, RBAC, Terraform state as inventory |
-| (j) | MFA, secured communications | Entra ID side, not covered here |
+| Article 21(2) point | Directive wording (short)                              | Controls in this article                                            |
+| ------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
+| (a)                 | Risk analysis and information system security policies | Supports it; the policy itself is organizational                    |
+| (b)                 | Incident handling                                      | Firewall and NSG logs as detection and investigation data           |
+| (c)                 | Business continuity, backup, disaster recovery         | Not covered here                                                    |
+| (d)                 | Supply chain security                                  | Not covered here                                                    |
+| (e)                 | Security in acquisition, development and maintenance   | Version-controlled, reviewed IaC changes                            |
+| (f)                 | Assessing effectiveness of risk-management measures    | Azure Policy compliance reporting                                   |
+| (g)                 | Cyber hygiene and training                             | Not covered here                                                    |
+| (h)                 | Cryptography and encryption                            | TLS to Private Endpoints; key management is out of scope            |
+| (i)                 | HR security, access control policies, asset management | Segmentation, Default-Deny NSGs, RBAC, Terraform state as inventory |
+| (j)                 | MFA, secured communications                            | Entra ID side, not covered here                                     |
 
 ## Control 1: Network Segmentation via Hub & Spoke
 

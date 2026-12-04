@@ -120,12 +120,12 @@ velero:
 
 All three failures share the same shape:
 
-| | Traefik allowCrossNamespace | Velero maintenance frequency | Monitoring Application files |
-|---|---|---|---|
-| Git state | Correct | Wrong key and flag name | Correct |
-| Live state | Old Application values | Wrong values, inert even once applied | Never tracked |
-| ArgoCD showed | `Synced/Healthy` | `Synced/Healthy` | No Application (invisible) |
-| Found by | Endpoint check, manual apply | Checking running container args | Directory vs. glob comparison |
+|               | Traefik allowCrossNamespace  | Velero maintenance frequency          | Monitoring Application files  |
+| ------------- | ---------------------------- | ------------------------------------- | ----------------------------- |
+| Git state     | Correct                      | Wrong key and flag name               | Correct                       |
+| Live state    | Old Application values       | Wrong values, inert even once applied | Never tracked                 |
+| ArgoCD showed | `Synced/Healthy`             | `Synced/Healthy`                      | No Application (invisible)    |
+| Found by      | Endpoint check, manual apply | Checking running container args       | Directory vs. glob comparison |
 
 Each PR was closed in the reasonable belief that the fix was live, and each time it wasn't. The merge was the easy part. The skipped part was verifying that the change took effect in the running cluster.
 

@@ -221,12 +221,12 @@ None of these are exotic; they're standard practice in production clusters. Home
 
 ## The Fixes, Summarized
 
-| Problem | Root Cause | Fix |
-|---|---|---|
-| OOMKill × 16 | 1 GiB limit too low for Tesseract burst | Limit → 3 GiB, workers → 2 |
-| Control-plane load 90 | Server node had no taint, Paperless landed on it | Taint the server node, remove the toleration |
-| 1.2M DNS queries/day | CoreDNS TTL 30s + OOM-induced restart churn | CoreDNS cache → 300s, AdGuard optimistic + 64 MiB |
-| 3.8 GiB allocatable | Proxmox balloon min 4096 MB, kubelet reads at startup | `floating = 8192` in Terraform |
+| Problem               | Root Cause                                            | Fix                                               |
+| --------------------- | ----------------------------------------------------- | ------------------------------------------------- |
+| OOMKill × 16          | 1 GiB limit too low for Tesseract burst               | Limit → 3 GiB, workers → 2                        |
+| Control-plane load 90 | Server node had no taint, Paperless landed on it      | Taint the server node, remove the toleration      |
+| 1.2M DNS queries/day  | CoreDNS TTL 30s + OOM-induced restart churn           | CoreDNS cache → 300s, AdGuard optimistic + 64 MiB |
+| 3.8 GiB allocatable   | Proxmox balloon min 4096 MB, kubelet reads at startup | `floating = 8192` in Terraform                    |
 
 The cluster has been stable since. Paperless processes the same document batches without issue. CoreDNS query volume is down 90%. And kubelet now correctly reports 16 GiB on both workers.
 

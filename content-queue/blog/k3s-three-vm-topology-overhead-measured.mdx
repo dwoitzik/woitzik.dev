@@ -17,19 +17,19 @@ My whole k3s cluster runs as three VMs on one Proxmox host: a single mini PC, on
 ## Allocation vs. What's Actually Used
 
 | Resource | Host total | k3s-11 | k3s-12 | k3s-13 | Sum allocated | % of host |
-|---|---|---|---|---|---|---|
-| vCPU | 16 threads | 6 | 4 | 4 | 14 | 87.5% |
-| RAM | 62GiB | 16GiB | 8GiB | 8GiB | 32GiB | ~52% |
+| -------- | ---------- | ------ | ------ | ------ | ------------- | --------- |
+| vCPU     | 16 threads | 6      | 4      | 4      | 14            | 87.5%     |
+| RAM      | 62GiB      | 16GiB  | 8GiB   | 8GiB   | 32GiB         | ~52%      |
 
 CPU allocation is tight on paper: 14 of 16 threads committed to the three VMs alone, leaving two threads' worth of nominal headroom for the Proxmox host itself and every LXC guest sharing this box (backup server, Docker apps, the AI stack, both DMZ containers). RAM has far more slack.
 
 But allocated isn't the same as used. `kubectl top nodes` in steady state, post-incident-recovery:
 
-| Node | CPU used | CPU % | Memory used | Memory % |
-|---|---|---|---|---|
-| k3s-11 | 675m | 11% | 10.4GiB | 66% |
-| k3s-12 | 384m | 9% | 3.9GiB | 48% |
-| k3s-13 | 271m | 6% | 5.0GiB | 63% |
+| Node   | CPU used | CPU % | Memory used | Memory % |
+| ------ | -------- | ----- | ----------- | -------- |
+| k3s-11 | 675m     | 11%   | 10.4GiB     | 66%      |
+| k3s-12 | 384m     | 9%    | 3.9GiB      | 48%      |
+| k3s-13 | 271m     | 6%    | 5.0GiB      | 63%      |
 
 Total in-cluster compute demand is small: roughly 1.3 cores out of 14 allocated vCPUs, under 10% on average. CPU is not the binding constraint day to day. Memory is comfortably provisioned and, unlike CPU, not overcommitted even on paper.
 

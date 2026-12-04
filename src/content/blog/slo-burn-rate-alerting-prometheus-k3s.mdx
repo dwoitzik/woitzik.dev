@@ -140,13 +140,13 @@ Severity: `warning`. My Alertmanager only pushes `severity=critical` (plus a sho
 
 ## Comparing Against Threshold Alerting
 
-| Scenario | `ServiceDown` (`probe_success == 0` for 2m) | Burn-rate alerts |
-|---|---|---|
-| Fully down for 10 minutes | Fires | Fast burn fires (8% of the 2h window failed) |
-| Fully down for 2 minutes | Fires, barely | No page: 1.7% over 2h is below the 3% threshold |
-| Intermittent failures, 95% success for 48h | Never fires (never down 2 minutes straight) | Fast burn fires (5% errors is a 50x burn) |
-| 1% error rate for 6h | Never fires | Slow burn fires (above 0.6%) |
-| Single 10-second blip | Doesn't fire (`for: 2m`) | Doesn't fire |
+| Scenario                                   | `ServiceDown` (`probe_success == 0` for 2m) | Burn-rate alerts                                |
+| ------------------------------------------ | ------------------------------------------- | ----------------------------------------------- |
+| Fully down for 10 minutes                  | Fires                                       | Fast burn fires (8% of the 2h window failed)    |
+| Fully down for 2 minutes                   | Fires, barely                               | No page: 1.7% over 2h is below the 3% threshold |
+| Intermittent failures, 95% success for 48h | Never fires (never down 2 minutes straight) | Fast burn fires (5% errors is a 50x burn)       |
+| 1% error rate for 6h                       | Never fires                                 | Slow burn fires (above 0.6%)                    |
+| Single 10-second blip                      | Doesn't fire (`for: 2m`)                    | Doesn't fire                                    |
 
 Burn-rate alerting catches partial degradations that an up/down alert never sees, and it stays quiet for short outages that barely dent the budget.
 

@@ -92,14 +92,14 @@ Fällt k3s-12 aus, werden die Pods auf k3s-11 oder k3s-13 neu eingeplant, mounte
 
 ### Was du mit NFS aufgibst
 
-| Funktion | Longhorn | NFS |
-|---|---|---|
-| Replikation über Nodes | Ja (standardmäßig 3x) | Nein (ein Server) |
-| Snapshots | Ja (pro Volume, CSI) | Ja (ZFS-Snapshots auf dem Server, nicht CSI) |
-| ReadWriteMany | Ja | Ja |
-| Provisioner | CSI-Treiber | nfs-subdir-external-provisioner (nicht CSI) |
-| Datenpfad | Blockgerät (iSCSI-Frontend, synchrone Replica-Writes) | Dateiebene über NFS |
-| Übersteht Node-Ausfall | Ja | Nein (ein Server) |
+| Funktion               | Longhorn                                              | NFS                                          |
+| ---------------------- | ----------------------------------------------------- | -------------------------------------------- |
+| Replikation über Nodes | Ja (standardmäßig 3x)                                 | Nein (ein Server)                            |
+| Snapshots              | Ja (pro Volume, CSI)                                  | Ja (ZFS-Snapshots auf dem Server, nicht CSI) |
+| ReadWriteMany          | Ja                                                    | Ja                                           |
+| Provisioner            | CSI-Treiber                                           | nfs-subdir-external-provisioner (nicht CSI)  |
+| Datenpfad              | Blockgerät (iSCSI-Frontend, synchrone Replica-Writes) | Dateiebene über NFS                          |
+| Übersteht Node-Ausfall | Ja                                                    | Nein (ein Server)                            |
 
 NFS verzichtet auf Replikation und auf Toleranz gegen Node-Ausfälle. Stirbt der NFS-Server, ist jedes PVC, das er bereitstellt, nicht mehr verfügbar. Auf einem einzigen physischen Host ist das dasselbe Risiko wie mit Longhorn, weil beide Storage-Systeme auf derselben NVMe liegen. Die Replikation von Longhorn hilft nicht, wenn die Platte darunter der Single Point of Failure ist.
 
@@ -114,12 +114,12 @@ NFS verzichtet auf Replikation und auf Toleranz gegen Node-Ausfälle. Stirbt der
 
 Nach der Migration von Longhorn auf NFS habe ich die Regel festgelegt:
 
-| Anwendung | Storage-Klasse | Grund |
-|---|---|---|
-| PostgreSQL (CNPG) | local-path | CNPG kümmert sich selbst um die Replikation |
-| Garage-S3-Metadaten | local-path | [SQLite-Dateisperren (die NFS-Falle)](/blog/nfs-vs-local-path-sqlite-trap/) (englischer Artikel) |
-| Mealie, Home Assistant | local-path | SQLite-Datenbanken |
-| Alles andere | nfs-client | Standard, übersteht das Neueinplanen von Pods |
+| Anwendung              | Storage-Klasse | Grund                                                                                            |
+| ---------------------- | -------------- | ------------------------------------------------------------------------------------------------ |
+| PostgreSQL (CNPG)      | local-path     | CNPG kümmert sich selbst um die Replikation                                                      |
+| Garage-S3-Metadaten    | local-path     | [SQLite-Dateisperren (die NFS-Falle)](/blog/nfs-vs-local-path-sqlite-trap/) (englischer Artikel) |
+| Mealie, Home Assistant | local-path     | SQLite-Datenbanken                                                                               |
+| Alles andere           | nfs-client     | Standard, übersteht das Neueinplanen von Pods                                                    |
 
 Das Prinzip: **Eingebettete Datenbanken kommen auf local-path (Dateisperren), alles andere auf NFS (Überlebensfähigkeit).** PostgreSQL landet ebenfalls auf local-path, aber aus einem anderen Grund: CNPG übernimmt die Replikation selbst, der Storage darunter muss also nur lokal und schnell sein.
 

@@ -267,11 +267,11 @@ Velero legt PVCs und PVs neu an, der Node Agent spielt die Daten zurück, und di
 
 ## Warum Garage statt MinIO
 
-| | Garage | MinIO |
-|---|---|---|
-| Konfiguration | Eine TOML-Datei | Env-Variablen + Web-UI |
-| S3-Kompatibilität | Die Kern-API, die Velero braucht (Path-Style) | Breit |
-| Cluster-Modus | Optional | Erfordert verteiltes Setup |
+|                   | Garage                                        | MinIO                      |
+| ----------------- | --------------------------------------------- | -------------------------- |
+| Konfiguration     | Eine TOML-Datei                               | Env-Variablen + Web-UI     |
+| S3-Kompatibilität | Die Kern-API, die Velero braucht (Path-Style) | Breit                      |
+| Cluster-Modus     | Optional                                      | Erfordert verteiltes Setup |
 
 Als Velero-Ziel im Homelab kann Garage alles, was Velero von MinIO braucht, mit weniger Betriebs- und Konfigurationsaufwand. Verzichten muss man nur auf die MinIO-Webkonsole, und `garage bucket info` plus `garage key list` decken auf der CLI alles Nötige ab.
 
