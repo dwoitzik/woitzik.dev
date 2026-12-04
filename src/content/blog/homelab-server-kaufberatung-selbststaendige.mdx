@@ -42,12 +42,12 @@ Konkrete Geräte mit Intel N100 und Ryzen 7 vergleiche ich nach Datenblatt, Leer
 
 Im laufenden Betrieb kostet ein eigener Server vor allem Strom. Bei mir sind das unter 20 € im Monat für rund 10 VMs, dazu kommt die Hardware als einmalige Ausgabe. Ob sich das gegenüber der Cloud rechnet, hängt davon ab, wie viele Dienste dauerhaft laufen:
 
-| Kriterium | Eigener Server (16 GiB) | Cloud-VM (16 GiB) |
-|---|---|---|
-| Kosten | einmalig Hardware, danach Strom | monatlich, steigt mit jeder VM |
-| Backups (lokal + offsite) | selbst verwaltet (restic) | beim Provider, meist gegen Aufpreis |
-| Kontrolle | voller Root-Zugriff | oft nur das Standard-Setup des Providers |
-| Nachteil | Hardware-Wartung ist dein Job | Provider sperrt Ports oder Features |
+| Kriterium                 | Eigener Server (16 GiB)         | Cloud-VM (16 GiB)                        |
+| ------------------------- | ------------------------------- | ---------------------------------------- |
+| Kosten                    | einmalig Hardware, danach Strom | monatlich, steigt mit jeder VM           |
+| Backups (lokal + offsite) | selbst verwaltet (restic)       | beim Provider, meist gegen Aufpreis      |
+| Kontrolle                 | voller Root-Zugriff             | oft nur das Standard-Setup des Providers |
+| Nachteil                  | Hardware-Wartung ist dein Job   | Provider sperrt Ports oder Features      |
 
 Aktuelle Preise für Hardware und Cloud-VMs schwanken stark; rechne mit den Angeboten, die du gerade vorliegen hast. Als grobe Regel rechnet sich ein eigener Server ab etwa drei VMs mit Dauerlast. Darunter ist eine kleine Cloud-VM oft günstiger als Hardware plus Strom. Bei mir sieht die Rechnung so aus: Meine ~10 VMs würden in der Cloud nach meiner Schätzung 300 bis 500 € oder mehr im Monat kosten, mein Server verursacht unter 20 € Stromkosten.
 

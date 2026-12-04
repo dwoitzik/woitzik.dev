@@ -103,11 +103,11 @@ Once only one Application defines the object, delete the live resource and let t
 
 ## Telling the Two Apart
 
-| Symptom | Likely Cause | Fix |
-|---|---|---|
-| A field reverts within seconds of a git-pushed change; no error anywhere | Repo-server cache staleness | `hard` refresh annotation; restart `argocd-repo-server` if that's not enough |
-| A field reverts but `volumeClaimTemplates` is involved on a StatefulSet | Cache staleness *plus* an immutable field that can't be patched in place | Same cache fix, plus delete-and-recreate the StatefulSet with `--cascade=orphan` |
-| A resource flickers between two different specs, or gets pruned; `SharedResourceWarning` in `.status.conditions` | Two Applications both claim ownership of the same resource | Disable one owner's claim (Helm flag or manifest removal), keep the other |
+| Symptom                                                                                                          | Likely Cause                                                             | Fix                                                                              |
+| ---------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| A field reverts within seconds of a git-pushed change; no error anywhere                                         | Repo-server cache staleness                                              | `hard` refresh annotation; restart `argocd-repo-server` if that's not enough     |
+| A field reverts but `volumeClaimTemplates` is involved on a StatefulSet                                          | Cache staleness *plus* an immutable field that can't be patched in place | Same cache fix, plus delete-and-recreate the StatefulSet with `--cascade=orphan` |
+| A resource flickers between two different specs, or gets pruned; `SharedResourceWarning` in `.status.conditions` | Two Applications both claim ownership of the same resource               | Disable one owner's claim (Helm flag or manifest removal), keep the other        |
 
 The diagnostic tell: cache staleness is *temporal*. The same Application reverts a change made moments ago, and a refresh fixes it. An ownership conflict is *structural*. Check `.status.conditions` for `SharedResourceWarning` first. If it's there, refreshing the cache won't help: nothing is stale, both Applications render their own manifests correctly, and the manifests themselves conflict.
 

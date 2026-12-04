@@ -98,12 +98,12 @@ A one-line change. The pod started cleanly and the crash loop stopped.
 
 The real gotcha is that charts disagree. `extraArgs` is one of the most common value names in the Helm ecosystem, and its type depends on the chart:
 
-| Chart | Field | Type | Example |
-|---|---|---|---|
-| Kyverno | `cleanupController.extraArgs` | map | `leaderElectionRetryPeriod: "10s"` |
-| [cert-manager](/blog/cert-manager-wildcard-k3s-cloudflare/) | `extraArgs` | list | `- --dns01-recursive-nameservers-only` |
-| Argo CD (argo-helm) | `server.extraArgs` | list | `- --insecure` |
-| Prometheus (prometheus-community) | `server.extraArgs` | map | `log.level: debug` |
+| Chart                                                       | Field                         | Type | Example                                |
+| ----------------------------------------------------------- | ----------------------------- | ---- | -------------------------------------- |
+| Kyverno                                                     | `cleanupController.extraArgs` | map  | `leaderElectionRetryPeriod: "10s"`     |
+| [cert-manager](/blog/cert-manager-wildcard-k3s-cloudflare/) | `extraArgs`                   | list | `- --dns01-recursive-nameservers-only` |
+| Argo CD (argo-helm)                                         | `server.extraArgs`            | list | `- --insecure`                         |
+| Prometheus (prometheus-community)                           | `server.extraArgs`            | map  | `log.level: debug`                     |
 
 Muscle memory from cert-manager or Argo CD is exactly what produces the list syntax that breaks Kyverno. Check the chart's default (`{}` or `[]`) in `values.yaml`, and when in doubt, `helm template` shows exactly what the binary receives.
 

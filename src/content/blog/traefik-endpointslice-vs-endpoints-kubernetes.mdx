@@ -111,12 +111,12 @@ The fix: recreate the same NFS-backed volume under new names, owned by `usenet.y
 
 ## Both Gotchas, Side by Side
 
-| | EndpointSlice/Endpoints | Shared PVC |
-|---|---|---|
-| What `kubectl` showed | Completely correct | Completely correct (until deletion) |
-| What actually mattered | Whether the *consuming controller* (Traefik) supports the object's API | Whether *other files* reference the same object by name |
-| Where the real signal was | The controller's own logs, not the API server | A repo-wide grep, not the file being edited |
-| Safety net that bought time | None, direct outage | `pvc-protection` finalizer, temporary, not a fix |
+|                             | EndpointSlice/Endpoints                                                | Shared PVC                                              |
+| --------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------- |
+| What `kubectl` showed       | Completely correct                                                     | Completely correct (until deletion)                     |
+| What actually mattered      | Whether the *consuming controller* (Traefik) supports the object's API | Whether *other files* reference the same object by name |
+| Where the real signal was   | The controller's own logs, not the API server                          | A repo-wide grep, not the file being edited             |
+| Safety net that bought time | None, direct outage                                                    | `pvc-protection` finalizer, temporary, not a fix        |
 
 Both failures have the same shape. `kubectl` (or any direct API inspection) confirms an object exists and is well-formed, but the real question (does *this consumer* read it, does *this name* have other dependents) lives somewhere `kubectl` doesn't look. In both cases the fix came from a different source of truth: the consuming controller's logs in one, a full-tree text search in the other.
 

@@ -30,11 +30,11 @@ kubectl get podvolumebackups -n velero -l velero.io/backup-name=<backup> \
 
 124 pod volumes, 11 GiB read. Grouped:
 
-| Category | Raw bytes per backup |
-|---|---|
-| Raw Postgres data directories (5 CNPG `pgdata`, `immich-postgres` `db`, Paperless and Nextcloud Postgres `data`) | 8.8 GiB |
-| emptyDir volumes (caches, `tmp`, sockets, `shm`) | 0.43 GiB |
-| Everything else (Nextcloud data and html, vault, redis, small app volumes) | 1.78 GiB |
+| Category                                                                                                         | Raw bytes per backup |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------- |
+| Raw Postgres data directories (5 CNPG `pgdata`, `immich-postgres` `db`, Paperless and Nextcloud Postgres `data`) | 8.8 GiB              |
+| emptyDir volumes (caches, `tmp`, sockets, `shm`)                                                                 | 0.43 GiB             |
+| Everything else (Nextcloud data and html, vault, redis, small app volumes)                                       | 1.78 GiB             |
 
 ## Why Postgres Data Directories Are So Big
 

@@ -127,12 +127,12 @@ As the update note at the top says, Garage's metadata has since moved again, to 
 
 The apps that need `local-path`:
 
-| App | Database | Why local-path |
-|---|---|---|
+| App                             | Database          | Why local-path                 |
+| ------------------------------- | ----------------- | ------------------------------ |
 | Garage S3 (June to August 2026) | SQLite (metadata) | File locks + WAL shared memory |
-| Mealie | SQLite (recipes) | SQLite file locks |
-| Home Assistant | SQLite (recorder) | SQLite file locks |
-| Authelia | PostgreSQL (CNPG) | CNPG manages its own PV |
+| Mealie                          | SQLite (recipes)  | SQLite file locks              |
+| Home Assistant                  | SQLite (recorder) | SQLite file locks              |
+| Authelia                        | PostgreSQL (CNPG) | CNPG manages its own PV        |
 
 PostgreSQL (via CNPG) doesn't have the SQLite problem in the same form. One server process owns the data directory and clients connect over TCP, so no file lock ever has to cross hosts. CNPG replicates at the PostgreSQL level, so each instance only needs its own `ReadWriteOnce` volume, and the [CNPG storage docs](https://cloudnative-pg.io/docs/current/storage) recommend local storage for predictable performance.
 

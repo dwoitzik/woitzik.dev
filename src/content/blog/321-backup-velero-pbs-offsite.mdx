@@ -112,11 +112,11 @@ For restores, the safer sequence is: restore to a temporary VMID with the Unique
 
 ## What Actually Works
 
-| Layer | Protects Against | Doesn't Protect Against |
-|---|---|---|
-| Velero → Garage | PVC corruption, namespace deletion, accidental kubectl delete | Cluster-wide failure (Garage is in-cluster) |
-| PBS → USB HDD | Software corruption, accidental VM deletion, ZFS pool issues, NVMe failure | Site loss: surge, fire, theft (HDD is attached to the same host) |
-| Velero → Cloudflare R2 | Host hardware failure, theft, fire (for the four critical namespaces) | VMs and LXCs (PBS has no offsite copy), excluded large volumes, anything older than 3 days, a guard pause that outlives the TTL |
+| Layer                  | Protects Against                                                           | Doesn't Protect Against                                                                                                         |
+| ---------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Velero → Garage        | PVC corruption, namespace deletion, accidental kubectl delete              | Cluster-wide failure (Garage is in-cluster)                                                                                     |
+| PBS → USB HDD          | Software corruption, accidental VM deletion, ZFS pool issues, NVMe failure | Site loss: surge, fire, theft (HDD is attached to the same host)                                                                |
+| Velero → Cloudflare R2 | Host hardware failure, theft, fire (for the four critical namespaces)      | VMs and LXCs (PBS has no offsite copy), excluded large volumes, anything older than 3 days, a guard pause that outlives the TTL |
 
 Where that leaves me: three copies, two media, one offsite, so 3-2-1 holds for the cluster's critical data. It does not hold for the Proxmox guests themselves: PBS still lives on the same host as everything it protects, and losing the site means rebuilding the VMs and LXCs from Terraform and Ansible and restoring the cluster data from R2.
 

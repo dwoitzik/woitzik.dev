@@ -103,11 +103,11 @@ Sobald nur noch eine Application das Objekt definiert, löschst du die Live-Ress
 
 ## Cache-Problem oder Ownership-Konflikt unterscheiden
 
-| Symptom | Wahrscheinliche Ursache | Fix |
-|---|---|---|
-| Ein Feld springt Sekunden nach einer per Git gepushten Änderung zurück, nirgends ein Fehler | Veralteter Cache im repo-server | Annotation für `hard` Refresh, bei Bedarf `argocd-repo-server` neu starten |
-| Ein Feld springt zurück, betroffen sind `volumeClaimTemplates` eines StatefulSet | Veralteter Cache *plus* ein unveränderliches Feld, das sich nicht direkt patchen lässt | Derselbe Cache-Fix, dazu das StatefulSet mit `--cascade=orphan` löschen und neu anlegen |
-| Eine Ressource springt zwischen zwei Specs hin und her oder wird gepruned, `SharedResourceWarning` in `.status.conditions` | Zwei Applications beanspruchen dieselbe Ressource | Den Anspruch eines Owners entfernen (Helm-Flag oder Manifest löschen), den anderen behalten |
+| Symptom                                                                                                                    | Wahrscheinliche Ursache                                                                | Fix                                                                                         |
+| -------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Ein Feld springt Sekunden nach einer per Git gepushten Änderung zurück, nirgends ein Fehler                                | Veralteter Cache im repo-server                                                        | Annotation für `hard` Refresh, bei Bedarf `argocd-repo-server` neu starten                  |
+| Ein Feld springt zurück, betroffen sind `volumeClaimTemplates` eines StatefulSet                                           | Veralteter Cache *plus* ein unveränderliches Feld, das sich nicht direkt patchen lässt | Derselbe Cache-Fix, dazu das StatefulSet mit `--cascade=orphan` löschen und neu anlegen     |
+| Eine Ressource springt zwischen zwei Specs hin und her oder wird gepruned, `SharedResourceWarning` in `.status.conditions` | Zwei Applications beanspruchen dieselbe Ressource                                      | Den Anspruch eines Owners entfernen (Helm-Flag oder Manifest löschen), den anderen behalten |
 
 Das diagnostische Unterscheidungsmerkmal: Ein veralteter Cache ist ein *zeitliches* Problem. Dieselbe Application setzt eine Änderung von eben zurück, und ein Refresh behebt es. Ein Ownership-Konflikt ist *strukturell*. Schau zuerst in `.status.conditions` nach `SharedResourceWarning`. Steht sie dort, hilft kein Cache-Refresh: Nichts ist veraltet, beide Applications rendern ihre eigenen Manifeste korrekt, und die Manifeste selbst widersprechen sich.
 

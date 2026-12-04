@@ -125,13 +125,13 @@ The workaround is a manual `pct set` step in the operations runbook after every 
 
 ## Before vs. After
 
-| Metric | Before (simultaneous) | After (staggered) |
-|---|---|---|
-| Peak load average | 147 | 12 |
-| Time to k3s ready | 5+ minutes | 90 seconds |
-| Time to DNS functional | 90 seconds | 30 seconds |
-| I/O wait % | 85% | 15% |
-| Failed mount attempts | 12-15 | 0 |
+| Metric                 | Before (simultaneous) | After (staggered) |
+| ---------------------- | --------------------- | ----------------- |
+| Peak load average      | 147                   | 12                |
+| Time to k3s ready      | 5+ minutes            | 90 seconds        |
+| Time to DNS functional | 90 seconds            | 30 seconds        |
+| I/O wait %             | 85%                   | 15%               |
+| Failed mount attempts  | 12-15                 | 0                 |
 
 Staggering didn't make the boot slower overall. It spread the I/O over 3 minutes instead of packing it into the first 30 seconds. Individual services start later, but the cluster as a whole is stable sooner because nothing is fighting for I/O. The same host also runs [a memory overcommit guard](/blog/overcommit-guard-python-host-freeze/) for the RAM side: boot order handles the I/O storm, the guard handles memory.
 

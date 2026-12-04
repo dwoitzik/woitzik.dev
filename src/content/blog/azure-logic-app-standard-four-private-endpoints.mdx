@@ -41,12 +41,12 @@ The `Forbidden` came from Storage itself, and it came back fast. That timing was
 
 A Logic App Standard is a Functions host under the hood (app kind `functionapp,workflowapp`). Its host runtime needs Storage for more than your workflow content. It uses **four** Storage subresources during normal operation:
 
-| Subresource | Used for |
-|---|---|
-| **File** | Content share: `host.json`, `connections.json`, workflow definitions |
-| **Blob** | Extension-bundle cache, application logs |
-| **Queue** | Internal WebJobs coordination: scale controller, trigger bookkeeping |
-| **Table** | Internal WebJobs metadata |
+| Subresource | Used for                                                             |
+| ----------- | -------------------------------------------------------------------- |
+| **File**    | Content share: `host.json`, `connections.json`, workflow definitions |
+| **Blob**    | Extension-bundle cache, application logs                             |
+| **Queue**   | Internal WebJobs coordination: scale controller, trigger bookkeeping |
+| **Table**   | Internal WebJobs metadata                                            |
 
 Our wrapper built private endpoints for **Blob** and **File**, the two that look obviously necessary: the File share holds the content and Blob holds the bundle cache. Queue and Table were forgotten.
 

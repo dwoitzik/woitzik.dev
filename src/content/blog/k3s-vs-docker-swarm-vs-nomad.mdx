@@ -12,11 +12,11 @@ Choosing between k3s, Docker Swarm, and Nomad stopped being a features question 
 
 ## TL;DR: The Picks
 
-| Orchestrator | Pick it if | Main risk in 2026 | License |
-|---|---|---|---|
-| **k3s** | You want Kubernetes, or your tooling already assumes it | You inherit the Kubernetes upgrade treadmill | Apache-2.0 |
-| **Docker Swarm** | You already run it and need cluster mode with no extra daemon | Docker Engine v29 dropped client and plugin compatibility | Apache-2.0 |
-| **Nomad** | You want one scheduler for mixed container and non-container workloads | BUSL source-available, not open source | BUSL → MPL-2.0 after 4 years |
+| Orchestrator     | Pick it if                                                             | Main risk in 2026                                         | License                      |
+| ---------------- | ---------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------- |
+| **k3s**          | You want Kubernetes, or your tooling already assumes it                | You inherit the Kubernetes upgrade treadmill              | Apache-2.0                   |
+| **Docker Swarm** | You already run it and need cluster mode with no extra daemon          | Docker Engine v29 dropped client and plugin compatibility | Apache-2.0                   |
+| **Nomad**        | You want one scheduler for mixed container and non-container workloads | BUSL source-available, not open source                    | BUSL → MPL-2.0 after 4 years |
 
 If you are starting fresh in 2026, the default is k3s. Nomad is lighter and Docker Swarm is simpler to learn, but k3s is the only one of the three with a release cadence you can plan against, and the surrounding ecosystem has consolidated around Kubernetes.
 
@@ -46,12 +46,12 @@ This one gets repeated wrong. Nomad Community Edition is licensed under the **Bu
 
 The support situation is stable but newly complicated. Since April 2026, after the IBM acquisition, HashiCorp's self-managed products follow IBM's enterprise software lifecycle. Nomad's support windows:
 
-| Version | Base support ends | Extended support ends | Ongoing extended ends |
-|---|---|---|---|
-| 1.8.x (LTS) | 2026-04-30 | 2026-04-30 | 2026-04-30 |
-| 1.10.x (LTS) | 2027-04-30 | 2027-04-30 | 2027-04-30 |
-| 1.11.x | 2026-10-31 | 2026-10-31 | 2026-10-31 |
-| 2.0.x | 2028-04-30 | 2029-04-30 | 2032-04-30 |
+| Version      | Base support ends | Extended support ends | Ongoing extended ends |
+| ------------ | ----------------- | --------------------- | --------------------- |
+| 1.8.x (LTS)  | 2026-04-30        | 2026-04-30            | 2026-04-30            |
+| 1.10.x (LTS) | 2027-04-30        | 2027-04-30            | 2027-04-30            |
+| 1.11.x       | 2026-10-31        | 2026-10-31            | 2026-10-31            |
+| 2.0.x        | 2028-04-30        | 2029-04-30            | 2032-04-30            |
 
 1.8.x went out of support on 2026-04-30, and 1.11.x followed on 2026-10-31. **Nomad v1.10.x is the last LTS line.** From the 2.0.0 release onward, Nomad also drops semantic versioning for IBM's Version-Modification-Fix model, so tooling that parses Nomad version strings needs updating.
 
@@ -83,15 +83,15 @@ Against that: BUSL rather than an OSI license, a support matrix reshuffled by th
 
 ## Head-to-Head
 
-| Dimension | k3s | Docker Swarm | Nomad |
-|---|---|---|---|
-| Scheduling unit | Pod | Service (task) | Job (group, task, service) |
-| Non-container workloads | No | No | Yes: binaries, VMs, batch |
-| Control plane footprint | Single binary per node | Built into the Docker Engine, no extra daemon | Single binary |
-| License | Apache-2.0 | Apache-2.0 | BUSL, becomes MPL-2.0 after 4 years |
-| 2026 release cadence | Several concurrent K8s lines | Slowed, vendor-prioritized elsewhere | Spring/fall features, monthly as needed |
-| Ecosystem direction | Consolidating around it | Maintenance | Stable, narrower |
-| Upgrading is | Hard (K8s treadmill) | Easy | Moderate (mind the VMF versioning break) |
+| Dimension               | k3s                          | Docker Swarm                                  | Nomad                                    |
+| ----------------------- | ---------------------------- | --------------------------------------------- | ---------------------------------------- |
+| Scheduling unit         | Pod                          | Service (task)                                | Job (group, task, service)               |
+| Non-container workloads | No                           | No                                            | Yes: binaries, VMs, batch                |
+| Control plane footprint | Single binary per node       | Built into the Docker Engine, no extra daemon | Single binary                            |
+| License                 | Apache-2.0                   | Apache-2.0                                    | BUSL, becomes MPL-2.0 after 4 years      |
+| 2026 release cadence    | Several concurrent K8s lines | Slowed, vendor-prioritized elsewhere          | Spring/fall features, monthly as needed  |
+| Ecosystem direction     | Consolidating around it      | Maintenance                                   | Stable, narrower                         |
+| Upgrading is            | Hard (K8s treadmill)         | Easy                                          | Moderate (mind the VMF versioning break) |
 
 ## Which One Should You Run?
 

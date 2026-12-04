@@ -35,10 +35,10 @@ PBS backs up the VM/LXC disks to a [Seagate 2TB External HDD*](/go/4vxwLpY), but
 
 Two PVCs with different storage backends, different failure modes:
 
-| PVC | Storage | Location | Failure mode |
-|---|---|---|---|
-| `garage-meta` | `local-path` | k3s node | Node-pinned, survives if node survives |
-| `garage-data` | NFS (`nfs-client`) | NFS LXC | Survives if NFS LXC survives |
+| PVC           | Storage            | Location | Failure mode                           |
+| ------------- | ------------------ | -------- | -------------------------------------- |
+| `garage-meta` | `local-path`       | k3s node | Node-pinned, survives if node survives |
+| `garage-data` | NFS (`nfs-client`) | NFS LXC  | Survives if NFS LXC survives           |
 
 On 2026-07-12, an unclean Garage shutdown (OOM kill) left `db.sqlite` corrupted. NFS was not the cause this time: `garage-meta` had been on `local-path` since 2026-06-23, when an earlier corruption ("database disk image is malformed") traced back to [the NFS/SQLite locking incompatibility](/blog/nfs-vs-local-path-sqlite-trap/) and forced the metadata onto local disk. Local disk fixed the locking problem. It doesn't make SQLite immune to a process killed mid-write. The metadata (SQLite, bucket/key ownership, access grants) and the actual object data were on different volumes with different rollback fates. A partial restore or node loss would leave one without the other, with no clean way to reconcile them.
 
@@ -73,11 +73,11 @@ Lean into PBS as the from-scratch recovery path. PBS already backs up all VMs/LX
 
 Activate R2 offsite for Velero (breaks circularity) and treat PBS as the primary VM-level recovery layer. Velero becomes the single-app/namespace convenience tool with a real offsite target.
 
-| Layer | What it covers | Recovery path |
-|---|---|---|
-| PBS | VM/LXC disks, full host recovery | Restore VMs from PBS → cluster up |
-| Velero + R2 | App-level config, secrets, databases | ArgoCD → Velero → restore from R2 |
-| Garage rebuild | If PVCs are lost entirely | Terraform re-creates buckets, ESO re-seeds keys |
+| Layer          | What it covers                       | Recovery path                                   |
+| -------------- | ------------------------------------ | ----------------------------------------------- |
+| PBS            | VM/LXC disks, full host recovery     | Restore VMs from PBS → cluster up               |
+| Velero + R2    | App-level config, secrets, databases | ArgoCD → Velero → restore from R2               |
+| Garage rebuild | If PVCs are lost entirely            | Terraform re-creates buckets, ESO re-seeds keys |
 
 **Verdict**: Covers both problems. R2 breaks circularity (zero risk, additive). PBS handles VM-level recovery (already there). Rebuilding Garage from scratch is the fallback if its PVCs are lost, which beats a partial restore that could leave metadata and data inconsistent.
 
