@@ -44,7 +44,8 @@ const ASINS: Record<string, string> = {
   // Home Assistant on a Raspberry Pi (2026-12-19 post), both owned. ASINs from amazon.de listings checked 2026-12-06.
   "sonoff-dongle-plus-mg24": "B0FMJD288B", // SONOFF Zigbee 3.0 USB Dongle Plus MG24 (EFR32MG24), used as Thread RCP.
   "tapo-l900-5": "B098FJ6LXB", // TP-Link Tapo L900-5 Wi-Fi LED strip, 5 m.
-  "devolo-magic-2-wifi-next": "B0876WR26T", // devolo Magic 2 WiFi next single adapter; two in use.
+  "devolo-magic-2-wifi-next": "B0876WR26T", // devolo Magic 2 WiFi next single adapter (the second Wi-Fi adapter in use).
+  "devolo-magic-2-wifi-next-starter-kit": "B086B2GZ1F", // devolo Magic 2 WiFi next Starter Kit (8614): one WiFi next and one LAN adapter.
 };
 
 // Amazon Associates tracking IDs. Every other country falls back to the DE
