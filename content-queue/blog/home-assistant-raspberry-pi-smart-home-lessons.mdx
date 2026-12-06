@@ -1,7 +1,7 @@
 ---
 title: "A Smart Home on a Raspberry Pi: Home Assistant, Thread, Wi-Fi Presence and Everything That Broke"
 seoTitle: "Home Assistant on a Raspberry Pi: Setup and Lessons Learned"
-description: "Lights that follow the clock, the weather, the TV and whether I'm home: the architecture, the rules, and ten problems from the first week, from stale EndpointSlices to a TV that changes state twice in one second."
+description: "Home Assistant on a Raspberry Pi 4 with Thread, Wi-Fi presence instead of GPS and light rules for TV and time of day, plus ten problems from the first week."
 date: "2026-12-19"
 tags: ["Home Assistant", "Raspberry Pi", "Smart Home", "Homelab"]
 ---
@@ -18,12 +18,12 @@ This is the first week, written down while it is fresh. The hardware is small on
 
 ## The hardware
 
-- **Raspberry Pi 4B (8 GB)** with an SSD, already running DNS, a VPN standby and a few small services.
-- **SONOFF Dongle Plus MG24** as the Thread radio (RCP firmware), on a USB extension cable away from the Pi.
+- **[Raspberry Pi 4B (8 GB)\*](/go/4wNS0oI)** with an SSD, already running DNS, a VPN standby and a few small services.
+- **[SONOFF Dongle Plus MG24\*](/go/sonoff-dongle-plus-mg24)** as the Thread radio (RCP firmware), on a USB extension cable away from the Pi.
 - **IKEA KAJPLATS** E27 bulb, Matter over Thread.
-- **TP-Link Tapo L900-5** LED strip behind the TV, Wi-Fi.
+- **[TP-Link Tapo L900-5\*](/go/tapo-l900-5)** LED strip behind the TV, Wi-Fi.
 - **A TCL Google TV**, integrated through Google Cast.
-- **FritzBox** as the ISP router, **devolo Magic 2 WiFi** powerline adapters for most of the Wi-Fi.
+- **[FritzBox\*](/go/4f5WDEI)** as the ISP router, **devolo Magic 2 WiFi** powerline adapters for most of the Wi-Fi.
 - **Pixel 9** with the Home Assistant Companion app.
 
 The rest of the homelab (k3s, Traefik, Velero, Vault) runs on a [BMAX Mini PC\*](/go/4bv3yF1) under Proxmox. Home Assistant started there and moved to the Pi, which is the first lesson.

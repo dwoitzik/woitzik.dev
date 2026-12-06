@@ -2,12 +2,15 @@
 title: "Home Assistant on k3s: Smart Home Without the Cloud"
 description: "Home Assistant Core as a hardened k3s Deployment: local-path storage for its SQLite recorder, reverse-proxy config behind Traefik, Velero backups, and a tested restore."
 date: "2026-11-22"
+updated: "2026-12-06"
 tags: ["Kubernetes", "Home Assistant", "IoT", "Homelab"]
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
+**Update, December 2026:** Home Assistant has since left k3s for a Raspberry Pi next to the Thread radio, because every Proxmox reboot stopped every automation. The reasoning is in [ADR-092](https://github.com/dwoitzik/homelab-infrastructure/blob/main/docs/decisions/ADR-092-home-assistant-on-rpi-srv-02.md). The Traefik route and the Velero backup still run through the cluster, and the setup below still works as described.
 
 Home Assistant OS is the easiest way to run Home Assistant. It's also an appliance: it wants a whole machine or VM, backups live in its own backup system, and remote TLS means an add-on or a Nabu Casa subscription. I run Home Assistant Core as a plain Deployment on my k3s cluster instead, on the same [BMAX Mini PC*](/go/4bv3yF1) as everything else. Traefik and cert-manager handle TLS, Authelia guards the UI, Velero backs it up, and ArgoCD deploys the manifest.
 

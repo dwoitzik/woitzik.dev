@@ -41,6 +41,9 @@ const ASINS: Record<string, string> = {
   "4yvKX5s": "B0C1YKGGWY",
   "zero-trust-networks-book": "1491962194",
   "gitops-kubernetes-book": "1617297275",
+  // Home Assistant on a Raspberry Pi (2026-12-19 post), both owned. ASINs from amazon.de listings checked 2026-12-06.
+  "sonoff-dongle-plus-mg24": "B0FMJD288B", // SONOFF Zigbee 3.0 USB Dongle Plus MG24 (EFR32MG24), used as Thread RCP.
+  "tapo-l900-5": "B098FJ6LXB", // TP-Link Tapo L900-5 Wi-Fi LED strip, 5 m.
 };
 
 // Amazon Associates tracking IDs. Every other country falls back to the DE

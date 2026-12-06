@@ -1,7 +1,7 @@
 ---
 title: "Home Assistant Companion App Login Loop: \"IP address changed\" Behind Traefik on k3s"
 seoTitle: "Home Assistant \"IP address changed\" Login Loop Behind Traefik"
-description: "The Companion app sends you back to the login screen after the password. Home Assistant binds its login flow to the client IP, and Traefik's externalTrafficPolicy Cluster hands it a different one per request."
+description: "Home Assistant Companion app stuck in a login loop? The login flow is bound to the client IP, and Traefik's externalTrafficPolicy Cluster kept changing it."
 date: "2026-12-17"
 tags: ["Home Assistant", "Kubernetes", "Traefik", "Homelab"]
 incident:
@@ -16,7 +16,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 **Short answer:** if the Home Assistant Companion app shows "Start over" right after you enter your password, look for `IP address changed` in the HTTP responses. Home Assistant ties every login flow to the client IP it saw on the first request. Behind a Kubernetes LoadBalancer with `externalTrafficPolicy: Cluster`, that IP can change between two requests of the same login, and Home Assistant aborts. Switching the ingress Service to `externalTrafficPolicy: Local` fixes it.
 
-My Home Assistant runs on a Raspberry Pi, but the hostname `ha.woitzik.dev` goes through Traefik on my k3s cluster on a [BMAX Mini PC\*](/go/4bv3yF1), like every other internal service. The browser login worked. The Android app never got past the password.
+My Home Assistant runs on a [Raspberry Pi 4B\*](/go/4wNS0oI), but the hostname `ha.woitzik.dev` goes through Traefik on my k3s cluster on a [BMAX Mini PC\*](/go/4bv3yF1), like every other internal service. The browser login worked. The Android app never got past the password.
 
 **[The full homelab infrastructure source is on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
