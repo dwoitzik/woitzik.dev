@@ -1,0 +1,149 @@
+---
+title: "Home Assistant Companion App Login Loop: \"IP address changed\" Behind Traefik on k3s"
+seoTitle: "Home Assistant \"IP address changed\" Login Loop Behind Traefik"
+description: "The Companion app sends you back to the login screen after the password. Home Assistant binds its login flow to the client IP, and Traefik's externalTrafficPolicy Cluster hands it a different one per request."
+date: "2026-12-17"
+tags: ["Home Assistant", "Kubernetes", "Traefik", "Homelab"]
+incident:
+  symptom: "Home Assistant Companion app on Android: username and password accepted by the form, then a \"Start over\" button and back to the login screen, every time."
+  cause: "Home Assistant rejects a login flow step that arrives from a different client IP (HTTP 400 \"IP address changed\"). Traefik's LoadBalancer Service used externalTrafficPolicy Cluster, so kube-proxy SNATed each request to a node address that depended on which Traefik replica took it."
+  fix: "Set externalTrafficPolicy: Local on the Traefik Service so requests keep a stable source address, then restart the login in the app."
+---
+
+import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
+**Short answer:** if the Home Assistant Companion app shows "Start over" right after you enter your password, look for `IP address changed` in the HTTP responses. Home Assistant ties every login flow to the client IP it saw on the first request. Behind a Kubernetes LoadBalancer with `externalTrafficPolicy: Cluster`, that IP can change between two requests of the same login, and Home Assistant aborts. Switching the ingress Service to `externalTrafficPolicy: Local` fixes it.
+
+My Home Assistant runs on a Raspberry Pi, but the hostname `ha.woitzik.dev` goes through Traefik on my k3s cluster on a [BMAX Mini PC\*](/go/4bv3yF1), like every other internal service. The browser login worked. The Android app never got past the password.
+
+**[The full homelab infrastructure source is on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
+
+## Step one: the app could not get past Authelia at all
+
+Before this bug there was a simpler one. Traefik put Authelia in front of Home Assistant, as it does for most of my internal services. The Companion app talks to the Home Assistant API directly and cannot complete a forward-auth redirect, so with Authelia in front only the browser worked.
+
+I removed the `authelia` middleware from that one route and moved the second factor into Home Assistant itself (Profile, Multi-factor authentication modules, TOTP). That is the same model I already use for Jellyfin and Immich, whose native clients have the same problem. It is only acceptable because `ha.woitzik.dev` has no public DNS record and is not behind the Cloudflare tunnel: it resolves on the LAN and over the tailnet, nowhere else.
+
+The route kept the CrowdSec bouncer:
+
+```yaml
+- match: Host(`ha.woitzik.dev`)
+  kind: Rule
+  middlewares: [{name: crowdsec-bouncer}]
+  services: [{name: home-assistant, port: 8123}]
+```
+
+After that the app reached Home Assistant's own login form, and the real problem showed up.
+
+## The symptom
+
+Username, password, submit. Instead of the TOTP prompt the app showed a "Start over" button. Start over, same thing.
+
+Home Assistant logged one warning per attempt:
+
+```
+WARNING (MainThread) [homeassistant.components.http.ban] Login attempt or request
+with invalid authentication from 10.42.2.0 (10.42.2.0).
+Requested URL: '/auth/login_flow/5f6f81c40bdba681de346d1c123ac4d7'.
+(... Home Assistant/2026.11.1-25506 (Android 17; Pixel 9))
+```
+
+That reads like a wrong password, and it is not. The password was a stored 24-character random string. Replaying the flow with `curl` showed the real response:
+
+```bash
+# Step 1: start a login flow
+curl -s -X POST https://ha.woitzik.dev/auth/login_flow \
+  -H 'Content-Type: application/json' \
+  -d '{"client_id":"https://home-assistant.io/android","handler":["homeassistant",null],"redirect_uri":"homeassistant://auth-callback"}'
+
+# Step 2: send the credentials to /auth/login_flow/<flow_id>
+# -> HTTP 400 {"message":"IP address changed"}
+```
+
+A wrong password looks different: HTTP 200 with `"errors":{"base":"invalid_auth"}` and the form again. A 400 with `IP address changed` means the password was never checked.
+
+## Why Home Assistant says the IP changed
+
+The check is in `homeassistant/components/auth/login_flow.py`:
+
+```python
+# do not allow change ip during login flow
+flow = self._flow_mgr.async_get(flow_id)
+if flow["context"]["ip_address"] != ip_address(request.remote):
+    return self.json_message("IP address changed", HTTPStatus.BAD_REQUEST)
+```
+
+The flow stores the client address from the request that created it. Every later step must come from the same address. `request.remote` is the client as Home Assistant resolves it: with `use_x_forwarded_for: true` and Traefik's node addresses in `trusted_proxies`, that is the address Traefik put into `X-Forwarded-For`.
+
+So the question was why Traefik saw different client addresses for two requests from the same phone a second apart.
+
+## Why the address changed: externalTrafficPolicy Cluster
+
+Traefik on k3s sits behind a `LoadBalancer` Service. MetalLB announces the VIP in L2 mode, so one node answers ARP for it and receives all traffic. My setup runs two Traefik replicas on different nodes.
+
+With the default `externalTrafficPolicy: Cluster`, kube-proxy on the node that holds the VIP may forward a connection to any Traefik pod in the cluster, and it source-NATs the connection so the reply comes back the same way. The source address it uses depends on where the chosen pod runs:
+
+- Pod on the same node: the node's `cni0` bridge address, `10.42.2.1` here.
+- Pod on another node: the node's `flannel.1` VXLAN address, `10.42.2.0` here.
+
+Traefik's access log showed both addresses for my requests. Each new TCP connection could land on either replica. The phone opened the login flow on one connection and sent the password on another, Traefik reported a different `X-Forwarded-For` for each, and Home Assistant rejected the second step.
+
+This only bites applications that pin something to the client address. Every other service behind the same Traefik worked fine, which is why the setting had been wrong for months without anyone noticing.
+
+## The fix: externalTrafficPolicy Local
+
+With `externalTrafficPolicy: Local`, kube-proxy only forwards to pods on the node that received the traffic and does not SNAT. MetalLB in turn only announces the VIP from nodes that have a ready Traefik pod. In the Traefik Helm chart:
+
+```yaml
+service:
+  spec:
+    externalTrafficPolicy: Local
+```
+
+`service.spec` is merged into the generated Service as-is (checked in the chart's `_service.tpl`). After ArgoCD synced it:
+
+```bash
+$ kubectl -n kube-system get svc traefik -o jsonpath='{.spec.externalTrafficPolicy}'
+Local
+```
+
+Then the same `curl` replay, five times in a row:
+
+```
+0 form mfa
+1 form mfa
+2 form mfa
+3 form mfa
+4 form mfa
+```
+
+Every flow reached the TOTP step instead of the 400.
+
+## One more trap: the stale login screen
+
+The app still failed once after the fix. The Traefik log showed why: the phone posted the password to a flow it had created before the switch. That flow was bound to the old address and got `IP address changed` once more. Force-stopping the app and starting the login fresh worked on the first try.
+
+If you change anything about the path between the app and Home Assistant, restart the login from scratch before you judge the fix.
+
+## What Local costs and what it does not fix
+
+**Failover is slower.** Only nodes with a Traefik pod can hold the VIP. If that node loses its pod, MetalLB moves the VIP to the other one, which takes a few seconds of ARP failover. With two replicas spread across nodes that is acceptable for a homelab.
+
+**You still do not see every real client.** Traefik now logs `10.0.20.1` for my phone, not the phone's own address. The phone sits on the ISP router's LAN, and my MikroTik masquerades that network into the server VLAN. The address is stable, which is all Home Assistant needs, but it is the router, not the client. Tailnet clients likewise all show up as the subnet router.
+
+**That is also why `ip_ban` stays off.** Home Assistant can ban an address after failed logins. When most clients share the router's or the subnet router's address, one ban locks out every LAN or VPN client at once. Brute-force protection stays with CrowdSec at Traefik, and the hostname is not reachable from the internet in the first place.
+
+## Checklist if you hit this
+
+1. Look at the actual response of `POST /auth/login_flow/<id>`. A 400 `IP address changed` is this bug, a 200 with `invalid_auth` is a wrong password.
+2. Check `kubectl get svc -A -o wide` for your ingress Service's `externalTrafficPolicy`.
+3. Check Traefik's access log `ClientHost` for one client over several requests. If it changes, the login flow will break.
+4. Set `externalTrafficPolicy: Local`, make sure your ingress replicas are spread across nodes, and check that no IP allowlist depended on the SNAT addresses.
+5. Make sure `trusted_proxies` in Home Assistant lists the addresses Traefik actually connects from, so `X-Forwarded-For` is honored.
+6. Restart the login in the app, do not resubmit an old screen.
+
+How the rest of the setup fits together, Traefik and MetalLB on k3s, is in [MetalLB and Traefik on k3s with ArgoCD](/blog/metallb-traefik-k3s-argocd/). The earlier Home Assistant setup is in [Home Assistant on k3s](/blog/home-assistant-k3s-smart-home/); Home Assistant has since moved to a Raspberry Pi next to the Thread radio, but it still uses the same Traefik route.
+
+<NewsletterCTA />

@@ -1,0 +1,132 @@
+---
+title: "A Smart Home on a Raspberry Pi: Home Assistant, Thread, Wi-Fi Presence and Everything That Broke"
+seoTitle: "Home Assistant on a Raspberry Pi: Setup and Lessons Learned"
+description: "Lights that follow the clock, the weather, the TV and whether I'm home: the architecture, the rules, and ten problems from the first week, from stale EndpointSlices to a TV that changes state twice in one second."
+date: "2026-12-19"
+tags: ["Home Assistant", "Raspberry Pi", "Smart Home", "Homelab"]
+---
+
+import NewsletterCTA from "@components/NewsletterCTA.astro";
+
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
+**Short answer:** Home Assistant Core runs in Docker on a Raspberry Pi 4 next to the Thread border router and the Matter server. Lights follow a small set of rules: on when it gets dark, warm and bright in the evening, dimmer on weekend nights, off at a fixed time, off when I leave, back on when I come home, bias lighting when the TV is on. Presence comes from the Wi-Fi, not GPS. Most of the work was not the rules but the edge cases: devices that report state in odd ways, integrations that silently ignore parameters, and a login that broke because of a Kubernetes Service setting.
+
+This is the first week, written down while it is fresh. The hardware is small on purpose: one bedroom/office, one Matter-over-Thread bulb, one Wi-Fi LED strip behind the TV, and the TV itself.
+
+**[The full homelab infrastructure source is on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
+
+## The hardware
+
+- **Raspberry Pi 4B (8 GB)** with an SSD, already running DNS, a VPN standby and a few small services.
+- **SONOFF Dongle Plus MG24** as the Thread radio (RCP firmware), on a USB extension cable away from the Pi.
+- **IKEA KAJPLATS** E27 bulb, Matter over Thread.
+- **TP-Link Tapo L900-5** LED strip behind the TV, Wi-Fi.
+- **A TCL Google TV**, integrated through Google Cast.
+- **FritzBox** as the ISP router, **devolo Magic 2 WiFi** powerline adapters for most of the Wi-Fi.
+- **Pixel 9** with the Home Assistant Companion app.
+
+The rest of the homelab (k3s, Traefik, Velero, Vault) runs on a [BMAX Mini PC\*](/go/4bv3yF1) under Proxmox. Home Assistant started there and moved to the Pi, which is the first lesson.
+
+## Architecture: why Home Assistant left Kubernetes
+
+Home Assistant first ran as a Deployment on k3s ([how that looked](/blog/home-assistant-k3s-smart-home/)). When the Thread radio arrived it went into the Pi, because the k3s nodes are VMs and USB passthrough would pin the pod to one VM. That split the smart home across two machines: the Pi had the radio, the Proxmox host had the automations.
+
+Every Proxmox reboot then stopped every automation. The first time it mattered, I switched the TV off during a planned host reboot, the "TV off" automation never ran, and the lamp stayed in movie mode until I reset it by hand.
+
+So Home Assistant moved to the Pi as a Docker container on the host network, deployed by an Ansible role. The Pi had 7 GB of memory free and a load of about 0.1 with everything else on it; Home Assistant's config directory is about 5 MB. What stayed in k3s:
+
+- **The hostname.** `ha.woitzik.dev` still goes through Traefik. The Kubernetes Service lost its selector and points at the Pi through a static EndpointSlice. The Pi's firewall only accepts port 8123 from the k3s nodes, so Traefik cannot be bypassed from the LAN.
+- **The offsite backup.** Home Assistant writes an encrypted backup every night. A systemd timer on the Pi copies it onto an NFS volume that a placeholder pod mounts, so Velero picks it up with its daily and offsite schedules. An alert fires if the newest copy is older than 36 hours.
+- **Monitoring.** A blackbox probe on `/manifest.json` and an alert after 30 minutes down; Docker's healthcheck plus an autoheal container restart a hung instance.
+
+## The rules
+
+I decided these up front, for how I actually use the room, before touching an integration. That mattered more than any integration.
+
+| Situation                                                             | What happens                                                                                 |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| It gets dark (sun below 2°, below 6° when cloud cover is 80% or more) | Lights on, matching the time of day, over two minutes                                        |
+| Workday afternoon, dark                                               | Work light: lamp 90%, strip 40%, 4000 K; switches to evening light at 18:00 over ten minutes |
+| Evening                                                               | Lamp and strip 80%, 3000 K                                                                   |
+| Friday and Saturday from midnight                                     | Dimmer and warmer (40% and 30%, 2500 K) over 15 minutes                                      |
+| 5 minutes before lights out                                           | Noticeably dimmer as a warning                                                               |
+| Lights out                                                            | 22:45 Sunday to Thursday, 02:00 on Friday and Saturday nights                                |
+| TV on in the dark                                                     | Bias lighting: strip 20% at 6500 K, lamp off                                                 |
+| TV off                                                                | Back to the light that fits the time, over 30 seconds                                        |
+| Leaving                                                               | Everything off about five minutes after the phone leaves the Wi-Fi                           |
+| Coming home in the dark                                               | The light that fits the time; if that would be "off", a dim orientation light for 30 minutes |
+| Weekday mornings                                                      | Sunrise light 30 minutes before the alarm, 06:00 on days a toggle is set, never on weekends  |
+| Away for more than 24 hours                                           | Lights on and off at varying times in the evening                                            |
+
+Two helpers keep the automation from being annoying:
+
+- **Pause.** One toggle stops every light automation until 05:00 the next morning.
+- **Manual override.** If someone changes a light by hand, scenes leave it alone until lights out. Detecting "by hand" uses the event context: a state change with a `user_id` and no parent context came from a person, not from an automation. Every scene also stamps a timestamp helper, and changes within two minutes of that stamp are ignored, because a scene started from the dashboard also carries a `user_id`.
+
+The bias lighting values come from the usual guidance: a neutral 6500 K light behind the screen at a fraction of the screen's brightness, as the only light in the room.
+
+## Presence without GPS
+
+I did not want location tracking, so presence comes from the Wi-Fi.
+
+**The FritzBox host table does not work here.** Most devices roam on the devolo adapters, and the FritzBox marks those clients as inactive even while they are connected. The phone counted as away the whole evening it was home.
+
+**Home Assistant's devolo integration could not connect either.** It finds the adapters over mDNS, and on this Pi three processes hold UDP port 5353: the border router, the Matter server and Home Assistant. The adapters' unicast mDNS answers landed on the wrong socket, and the integration reported `cannot_connect`.
+
+So a small Python service on the Pi, deployed by the same Ansible role, polls every 30 seconds:
+
+- each devolo adapter for its Wi-Fi stations (the `devolo-plc-api` library), with **one private zeroconf instance per adapter**. With a shared instance, the second adapter's lookup saw the first adapter's cached services and never queried its own. It also needed `IPVersion.V4Only`, because the IPv6 send failed with `Errno 22`.
+- the FritzBox Wi-Fi over TR-064, asking whether each of the phone's MAC addresses is associated.
+
+It reports to Home Assistant through `device_tracker.see`. It only reports "away" after three minutes without the phone, because Android drops off Wi-Fi in deep sleep, and never while one of the sources is not answering. Home Assistant waits two more minutes before turning the lights off. The service also logs every gap longer than a minute, so the three minutes can be tuned against real data later.
+
+**Use one tracker per person.** I first attached two device trackers to the person entity. One said home, one said away, and the person stuck on "home". One tracker, one source of truth.
+
+## Ten things that broke
+
+**1. Stale endpoints after removing the Service selector.** When the Service lost its selector, Kubernetes kept the old `Endpoints` object with the dead pod IP, and the EndpointSlice mirroring controller copied it into a new slice next to my static one. Deleting the `Endpoints` object fixed it. [Traefik reads EndpointSlices, not Endpoints](/blog/traefik-endpointslice-vs-endpoints-kubernetes/), so the dead address would otherwise have stayed one of its backends.
+
+**2. Helpers with `initial` reset on every restart.** The alarm time fell back to 07:00 after the move. An `input_datetime` or `input_boolean` with `initial` set restores that value on every Home Assistant start instead of the last state. Remove `initial` from every helper you change from the UI.
+
+**3. The TV is "unavailable", not "off".** In standby the TV drops off the network, so its media player goes to `unavailable`. Triggers written as `to: "off"` never fired. Triggers now use `not_from: "on"` / `to: "on"` for switching on and treat `off`, `standby` and `unavailable` alike for switching off.
+
+**4. The TV changes state twice in one second.** Even after that fix, "TV off, back to normal light" never ran. The log showed why:
+
+```
+16:09:50  media_player.smart_tv_pro  off
+16:09:50  media_player.smart_tv_pro  unavailable
+```
+
+The trigger was "from `on` to `off`/`unavailable` for 20 seconds". The second change, from `off` to `unavailable`, does not match `from: on`, and it cancels the pending 20-second timer. The automation had never fired once. Now it triggers on any change away from `on`, waits 20 seconds inside the actions, checks that the TV is still not on, and only then restores the light. I verified it by replaying the exact sequence with `POST /api/states`, which fires real state-change events.
+
+**5. The Tapo strip ignores `transition`.** Every "fade over two minutes" jumped instantly on the strip, while the Matter bulb faded properly. The `tplink` integration's library says it plainly in its source: for these devices "transition is not supported and will be ignored". Home Assistant still advertises the feature. The fix is a script that dims the strip in 1% steps, at most one command every 0.7 seconds. It runs in `restart` mode, so a new scene cancels an old fade, and it stops as soon as the strip's brightness differs from what it set last, so it never fights a person who grabs the slider. The strip's own "smooth off" setting (0 to 60 seconds, exposed as a `number` entity) handles switching off.
+
+**6. The fade aborted itself.** The first version checked "has someone changed the light?" right after each step, before the device had reported the new brightness. With big steps the stale value looked like a manual change and the fade stopped at 50% instead of 80%. Checking after the delay and accepting the previous or the one before it fixed it.
+
+**7. The steps were visible.** With up to 30 steps per fade, a change from 20% to 80% moved in jumps of 2 to 3%. With 1% steps it looks continuous except at the very bottom of the range, where 1% to 2% doubles the light and no software can fix that.
+
+**8. The arrival re-check undid "good night".** When I come home in the dark, the automation shows an orientation light and re-checks after 30 minutes. If I pressed "good night" in between, the re-check would have turned the evening light back on. It now skips when any other scene ran after arrival, which it can tell from the timestamp helper.
+
+**9. The Companion app could not pass Authelia.** The app calls the API directly and cannot follow a forward-auth redirect. Home Assistant is only reachable on the LAN and over the tailnet, so I removed Authelia from that route and enabled TOTP in Home Assistant instead.
+
+**10. The Companion app login looped with "IP address changed".** Home Assistant binds its login flow to the client address, and Traefik's `externalTrafficPolicy: Cluster` gave it a different one depending on the replica. That one got [its own write-up](/blog/home-assistant-companion-app-ip-address-changed-traefik/).
+
+## No widgets to configure
+
+Android widgets for Home Assistant are set up per phone, one entity per widget. Instead, the dashboard opens by default in the app (the default dashboard is stored in the user's profile through `frontend/set_user_data`, key `core`, `default_panel`) and starts with six large buttons: light for the time of day, movie mode on, movie mode off, good night, early alarm tomorrow, pause. One home screen shortcut to the app is the whole setup on the phone.
+
+## What is next
+
+The list of ideas lives in a to-do list inside Home Assistant, so it is visible on the dashboard rather than in a document nobody opens:
+
+- a physical button by the door for "good night", so nobody needs the phone
+- a motion sensor for a dim night light under the bed
+- a CO₂ sensor that shows a light cue instead of sending a notification
+- a radiator thermostat with a window sensor
+- a metering plug for the server rack
+- an infrared bridge for an older LED strip that only has a remote
+
+None of that is bought yet. The rule for every addition is the same as for the first week: agree on the behavior first, then find the edge cases in the logbook, not in my head.
+
+<NewsletterCTA />
