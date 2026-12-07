@@ -8,7 +8,11 @@ tags: ["Home Assistant", "Raspberry Pi", "Smart Home", "Homelab"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
-<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+<em>
+  Disclosure: This post contains Amazon affiliate links (marked with &#42;). As
+  an Amazon Associate I earn from qualifying purchases. Buying through them
+  costs you nothing extra.
+</em>
 
 **Short answer:** Home Assistant Core runs in Docker on a Raspberry Pi 4 next to the Thread border router and the Matter server. Lights follow a small set of rules: on when it gets dark, warm and bright in the evening, dimmer on weekend nights, off at a fixed time, off when I leave, back on when I come home, bias lighting when the TV is on. Presence comes from the Wi-Fi, not GPS. Most of the work was not the rules but the edge cases: devices that report state in odd ways, integrations that silently ignore parameters, and a login that broke because of a Kubernetes Service setting.
 
@@ -44,27 +48,27 @@ So Home Assistant moved to the Pi as a Docker container on the host network, dep
 
 I decided these up front, for how I actually use the room, before touching an integration. That mattered more than any integration.
 
-| Situation                                                             | What happens                                                                                 |
-| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| It gets dark (sun below 2°, below 6° when cloud cover is 80% or more) | Lights on, matching the time of day, over two minutes                                        |
-| Workday afternoon, dark                                               | Work light: lamp 90%, strip 40%, 4000 K; switches to evening light at 18:00 over ten minutes |
-| Evening                                                               | Lamp and strip 80%, 3000 K                                                                   |
-| Friday and Saturday from midnight                                     | Dimmer and warmer (40% and 30%, 2500 K) over 15 minutes                                      |
-| 15 minutes before lights out                                          | Lights that are on dim slowly to 10% (lamp) and 8% (strip)                                   |
-| Lights out                                                            | 22:45 Sunday to Thursday, 02:00 on Friday and Saturday nights                                |
-| TV on in the dark                                                     | Bias lighting: strip 20% at 6500 K, lamp off                                                 |
-| TV off                                                                | Back to the light that fits the time, over 30 seconds                                        |
-| Leaving                                                               | Everything off about five minutes after the phone leaves the Wi-Fi                           |
-| Coming home in the dark                                               | The light that fits the time; if that would be "off", a dim orientation light for 30 minutes |
-| Weekday mornings                                                      | Sunrise light 30 minutes before the alarm, 06:00 on days a toggle is set, never on weekends  |
-| Away for more than 24 hours                                           | Lights on and off at varying times in the evening                                            |
+| Situation                                                             | What happens                                                                                               |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| It gets dark (sun below 2°, below 6° when cloud cover is 80% or more) | Lights on, matching the time of day, over two minutes                                                      |
+| Workday afternoon, dark                                               | Work light: lamp 90%, strip 40%, 4000 K; switches to evening light at 18:00 over ten minutes               |
+| Evening                                                               | Lamp and strip 80%, 3000 K                                                                                 |
+| Friday and Saturday from midnight                                     | Dimmer and warmer (40% and 30%, 2500 K) over 15 minutes                                                    |
+| 15 minutes before lights out                                          | Lights that are on dim slowly to 10% (lamp) and 8% (strip)                                                 |
+| Lights out                                                            | 22:45 Sunday to Thursday, 02:00 on Friday and Saturday nights                                              |
+| TV on in the dark                                                     | Bias lighting by app: films strip 20% at 6500 K, lamp off; YouTube and console lamp 20%; football lamp 40% |
+| TV off                                                                | Back to the light that fits the time, over 30 seconds                                                      |
+| Leaving                                                               | Everything off about five minutes after the phone leaves the Wi-Fi                                         |
+| Coming home in the dark                                               | The light that fits the time; if that would be "off", a dim orientation light for 30 minutes               |
+| Weekday mornings                                                      | Sunrise light 30 minutes before the alarm, 06:00 on days a toggle is set, never on weekends                |
+| Away for more than 24 hours                                           | Lights on and off at varying times in the evening                                                          |
 
 Two helpers keep the automation from being annoying:
 
 - **Pause.** One toggle stops every light automation until 05:00 the next morning.
 - **Manual override.** If someone changes a light by hand, scenes leave it alone until lights out. Detecting "by hand" uses the event context: a state change with a `user_id` and no parent context came from a person, not from an automation. Every scene also stamps a timestamp helper, and changes within two minutes of that stamp are ignored, because a scene started from the dashboard also carries a `user_id`.
 
-The bias lighting values come from the usual guidance: a neutral 6500 K light behind the screen at a fraction of the screen's brightness, as the only light in the room.
+The bias lighting values come from the usual guidance: a neutral 6500 K light behind the screen at roughly 10 to 15% of the screen's brightness, as the only light in the room for films. For YouTube, console and football a dim warm lamp stays on. The TV integration (`androidtv_remote`) reports the foreground app as `app_id`; an automation waits until the app has been in front for three seconds, maps Netflix, Prime Video and Jellyfin to the film profile, SmartTube and YouTube to the video profile, the football streaming apps to the football profile and the HDMI input to the console profile, and writes any app it does not know to the logbook. In the late hours before lights out every app gets the film profile.
 
 ## Presence without GPS
 
