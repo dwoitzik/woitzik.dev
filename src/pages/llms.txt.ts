@@ -20,7 +20,7 @@ export const GET: APIRoute = async () => {
   const lines = [
     "# woitzik.dev",
     "",
-    "> Hybrid Cloud Engineer specializing in Azure, Terraform, and Zero-Trust network architecture. Publishes free Terraform modules for Azure and hands-on articles on Kubernetes, homelab infrastructure, and networking.",
+    "> Systems Engineer for hybrid cloud, specializing in Azure, Terraform, and Zero-Trust network architecture. Publishes free Terraform modules for Azure and hands-on articles on Kubernetes, homelab infrastructure, and networking.",
     "",
     "> Content is published in English and German. German articles are listed under their own heading and are marked as such.",
     "",

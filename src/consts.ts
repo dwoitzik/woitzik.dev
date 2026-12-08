@@ -12,7 +12,7 @@ export const SITE: Site = {
 export const HOME: Metadata = {
   TITLE: "Home",
   DESCRIPTION:
-    "Hybrid Cloud Engineer specializing in Azure, Terraform, and Zero-Trust network architecture.",
+    "Systems Engineer for hybrid cloud, specializing in Azure, Terraform, and Zero-Trust network architecture.",
 };
 
 export const BLOG: Metadata = {
