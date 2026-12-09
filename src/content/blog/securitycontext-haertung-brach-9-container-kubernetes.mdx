@@ -1,22 +1,24 @@
 ---
-title: "Pod-securityContext gehärtet und 9 Container in Produktion zerlegt"
-description: "capabilities.drop: [ALL] und runAsNonRoot: true bestanden die Validierung. Kurz nach dem Merge waren neun Container down, darunter beide Postgres-Instanzen."
+title: "Pod-securityContext gehärtet und 12 Container in Produktion zerlegt"
+description: "capabilities.drop: [ALL] und runAsNonRoot: true bestanden die Validierung. Kurz nach dem Merge fielen Container aus, am Ende zwölf, darunter beide Postgres-Instanzen."
 lang: de
 translationOf: "kubernetes-securitycontext-hardening-broke-9-containers"
 date: 2026-09-22
-updated: "2026-11-25"
+updated: "2026-12-09"
 draft: false
 pinned: false
 tags: ["Kubernetes", "Security", "Homelab"]
 ---
 
-`kubeconform` war grün. `kubectl --dry-run` war grün. Der PR sah genau so aus, wie es jede Kubernetes-Security-Checkliste empfiehlt: `capabilities.drop: [ALL]`, `runAsNonRoot: true` und `allowPrivilegeEscalation: false` für jeden Container, dem ein `securityContext` fehlte. Schema-valide, reviewt, gemergt. Weil ArgoCD hier mit `selfHeal: true` läuft, ist der Merge gleichzeitig das Deployment. Nach wenigen Minuten waren neun Container down, zwei davon die Postgres-Instanzen hinter Paperless und Nextcloud. Das ist kein angeschlagener Nebendienst, das ist ein Ausfall.
+`kubeconform` war grün. `kubectl --dry-run` war grün. Der PR sah genau so aus, wie es jede Kubernetes-Security-Checkliste empfiehlt: `capabilities.drop: [ALL]`, `runAsNonRoot: true` und `allowPrivilegeEscalation: false` für jeden Container, dem ein `securityContext` fehlte. Schema-valide, reviewt, gemergt. Weil ArgoCD hier mit `selfHeal: true` läuft, ist der Merge gleichzeitig das Deployment. Zwölf Container fielen aus. Zehn davon fand ich in den ersten zwanzig Minuten, zwei weitere etwa eine halbe Stunde nach dem Merge. Zwei waren die Postgres-Instanzen hinter Paperless und Nextcloud. Das ist kein angeschlagener Nebendienst, das ist ein Ausfall.
+
+*Korrektur (2026-12-09): In einer früheren Fassung stand hier „neun Container“. Neun ist die Zahl im großen Rollback-PR (#96). Gitea fiel schon vorher aus (#95), zwei weitere kamen in der zweiten Prüfrunde dazu (#99), insgesamt also zwölf.*
 
 Hier die Fehleranalyse: zwei falsche Annahmen, die Falle bei der Wiederherstellung und was daraus für jede pauschale `securityContext`-Härtung folgt.
 
 ## Falsche Annahme 1: `capabilities.drop: [ALL]` ist sicher, wenn der Container zur Laufzeit keine Sonderrechte braucht
 
-> **🇬🇧 English:** Die englische Fassung dieses Artikels: [I Hardened Pod securityContext and Broke 9 Containers in Production →](/blog/kubernetes-securitycontext-hardening-broke-9-containers/).
+> **🇬🇧 English:** Die englische Fassung dieses Artikels: [I Hardened Pod securityContext and Broke 12 Containers in Production →](/blog/kubernetes-securitycontext-hardening-broke-9-containers/).
 
 
 Entscheidend ist nicht, was der laufende Prozess braucht, sondern was das Entrypoint-Skript davor braucht. Sehr viele Images folgen demselben Muster: als root starten, das Datenverzeichnis per `chown`/`chmod` einem unprivilegierten User übergeben und dann per `su-exec`, `gosu` oder `setpriv` die Rechte abgeben, bevor die eigentliche Anwendung startet. Genau diese Schritte brauchen `CAP_CHOWN`, `CAP_SETUID` und `CAP_SETGID`, und `drop: [ALL]` entzieht sie, bevor das Entrypoint-Skript überhaupt läuft.
@@ -29,7 +31,7 @@ securityContext:
     drop: ["ALL"]
 ```
 
-Das brach gitea, authelia, headscale, mealie und beide Postgres-Instanzen (paperless und nextcloud). Alle nutzen im Entrypoint genau dieses Muster: erst root, dann Rechte abgeben. Es brach auch die Redis-Instanzen von Paperless und Nextcloud, aber **nicht** die von Authelia. Die hat einen expliziten `command: redis-server ...`-Override, der das Entrypoint-Skript des Images komplett ersetzt. Gleiches Image, gleicher `securityContext`, anderes Ergebnis, weil ein anderer Codepfad läuft.
+Das brach gitea, authelia, headscale, mealie und beide Postgres-Instanzen (paperless und nextcloud). Alle nutzen im Entrypoint genau dieses Muster: erst root, dann Rechte abgeben. Es brach auch die Redis-Instanzen von Paperless und Nextcloud, aber **nicht** die von Authelia. Die hat einen expliziten `command: redis-server ...`-Override, der das Entrypoint-Skript des Images komplett ersetzt. Gleiches Image, gleicher `securityContext`, anderes Ergebnis, weil ein anderer Codepfad läuft. Zwei weitere kamen später dazu: paperless-ngx, dessen Init-Skript seine Arbeitsordner per chown anpasst, und uptime-kuma, dessen Entrypoint per `setpriv` zum Laufzeit-User wechselt.
 
 ## Falsche Annahme 2: `runAsNonRoot: true` kann man auf jedem Container setzen
 
@@ -52,7 +54,7 @@ Der erste Reflex bei Problemen ist ein Blick in ArgoCD. `kubectl get application
 kubectl get pods -A -o wide | grep -E "CrashLoopBackOff|CreateContainerConfigError"
 ```
 
-Verlässlich ist nur der Pod selbst: Status, `creationTimestamp` und Restart-Zähler. Zwei Ausfälle, paperless-ngx und uptime-kuma, tauchten erst bei einem langsameren ReplicaSet-Rollout auf und fielen in der ersten Runde nach dem Merge nicht auf. Ich fand sie etwa 30 Minuten später bei einer zweiten Prüfung, weil ich gezielt nach einem frischen `creationTimestamp` mit **null** Restarts gesucht habe. „Weniger Restarts als erwartet“ reicht nicht. Behoben ist etwas erst, wenn die aktuelle Generation null Restarts hat.
+Verlässlich ist nur der Pod selbst: Status, `creationTimestamp` und Restart-Zähler. Zwei Ausfälle fielen in der ersten Runde nach dem Merge nicht auf. paperless-ngx lief seit dem Merge in einer Crash-Schleife, der Restart-Zähler sah aber kurz harmlos aus. Der neue Pod von uptime-kuma erschien erst, als sein ReplicaSet ausrollte, später als die Apps, die ich zuerst geprüft hatte. Ich fand sie etwa 30 Minuten später bei einer zweiten Prüfung, weil ich gezielt nach einem frischen `creationTimestamp` mit **null** Restarts gesucht habe. „Weniger Restarts als erwartet“ reicht nicht. Behoben ist etwas erst, wenn die aktuelle Generation null Restarts hat.
 
 ## Die Logs sagen es jedes Mal
 
@@ -75,7 +77,7 @@ Mit selfHeal hält ein Fix nur, wenn er in Git steht. Der manuelle Fix brachte h
 
 Vier Folge-PRs statt alles pauschal zurückzudrehen: #95 für gitea, #96 für den Großteil, #97 für eine Redis-spezifische Ursache, die bei der Prüfung von #96 auffiel, und #99 für paperless-ngx und uptime-kuma aus der zweiten Prüfrunde. Jede Änderung kam erst, nachdem ihr Fehlerbild live bestätigt war. Jede zurückgedrehte Datei bekam einen Inline-Kommentar mit dem konkreten, verifizierten Fehlerbild. Wer die pauschale Härtung später noch einmal versucht, findet den Beleg direkt im Manifest.
 
-Endstand: `allowPrivilegeEscalation: false` überall, denn es verhindert nur, dass ein Prozess mehr Rechte erlangt, als er beim Start hat, und das Abgeben von Rechten per `su-exec`/`setpriv` braucht es nicht. `capabilities.drop: [ALL]` blieb nur dort, wo es verifiziert funktioniert (cloudflared, gitea nach eigenem Fix und einige weitere). `runAsNonRoot: true` blieb nur bei Images, deren Standard-User nachweislich nicht root ist. Die Zahl der Trivy-Misconfiguration-Findings sank von 215 auf 171: echter Fortschritt, aber nicht der Komplettdurchlauf, den der erste PR versprochen hatte.
+Endstand: `allowPrivilegeEscalation: false` überall, denn es verhindert nur, dass ein Prozess mehr Rechte erlangt, als er beim Start hat, und das Abgeben von Rechten per `su-exec`/`setpriv` braucht es nicht. `capabilities.drop: [ALL]` blieb nur dort, wo es verifiziert funktioniert (cloudflared und einige weitere; gitea gehört nicht dazu, wie #95 gezeigt hat). `runAsNonRoot: true` blieb nur bei Images, deren Standard-User nachweislich nicht root ist. Die Zahl der Trivy-Misconfiguration-Findings sank von 215 auf 171: echter Fortschritt, aber nicht der Komplettdurchlauf, den der erste PR versprochen hatte.
 
 ## Die Lektion
 

@@ -1,8 +1,8 @@
 ---
-title: "I Hardened Pod securityContext and Broke 9 Containers in Production"
-description: "capabilities.drop: [ALL] and runAsNonRoot: true passed validation. Minutes after merge, nine containers were down, including both Postgres instances."
+title: "I Hardened Pod securityContext and Broke 12 Containers in Production"
+description: "capabilities.drop: [ALL] and runAsNonRoot: true passed validation. Minutes after merge, containers started failing: twelve in the end, including both Postgres instances."
 date: "2026-06-25"
-updated: "2026-11-25"
+updated: "2026-12-09"
 tags: ["Kubernetes", "Security", "Homelab"]
 ---
 
@@ -12,7 +12,9 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 `kubeconform` passed. `kubectl --dry-run` passed. The PR looked exactly like what every Kubernetes security checklist tells you to do: `capabilities.drop: [ALL]`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false` on every container that was missing a `securityContext`. Schema-valid, reviewed, merged. The cluster runs on a [BMAX Mini PC\*](/go/4bv3yF1): small environment, same failure modes as production. The [iFixit Toolkit\*](/go/4wKbVEW) came in handy when I had to open the machine to swap a drive after one of these outages.
 
-This cluster runs ArgoCD with `selfHeal: true`, so merge is deploy. Within minutes, nine containers were down. Two of them were Postgres, backing Paperless and Nextcloud. That is an outage, not a degraded side service.
+This cluster runs ArgoCD with `selfHeal: true`, so merge is deploy. Twelve containers broke. I found ten of them in the first twenty minutes and two more about half an hour after the merge. Two of them were Postgres, backing Paperless and Nextcloud. That is an outage, not a degraded side service.
+
+*Correction (2026-12-09): an earlier version of this post said nine containers. Nine is the count in the main rollback PR (#96). Gitea broke before that (#95) and two more turned up in the extended check (#99), so the total is twelve.*
 
 Below: the two wrong assumptions that caused it, the trap that bit during recovery, and the lesson for the next time anyone (future me included) is tempted to run a blanket `securityContext` pass across a manifest tree.
 
@@ -20,7 +22,7 @@ Below: the two wrong assumptions that caused it, the trap that bit during recove
 
 ## The Two Wrong Assumptions
 
-> **🇩🇪 Deutsch:** This article is also available in German: [Pod-securityContext gehärtet und 9 Container in Produktion zerlegt →](/blog/securitycontext-haertung-brach-9-container-kubernetes/).
+> **🇩🇪 Deutsch:** This article is also available in German: [Pod-securityContext gehärtet und 12 Container in Produktion zerlegt →](/blog/securitycontext-haertung-brach-9-container-kubernetes/).
 
 
 **Assumption 1: `capabilities.drop: [ALL]` is always safe if the container doesn't need special privileges at runtime.**
@@ -35,7 +37,7 @@ securityContext:
     drop: ["ALL"]
 ```
 
-This broke gitea, authelia, headscale, mealie and both Postgres instances (paperless and nextcloud). Every one of them runs this root-then-drop-privileges pattern in its entrypoint. It also broke the Paperless and Nextcloud Redis instances, but **not** the Authelia Redis instance. That one has an explicit `command: redis-server ...` override, which replaces the image's entrypoint script entirely. Same image, same `securityContext`, different outcome, because a different code path runs.
+This broke gitea, authelia, headscale, mealie and both Postgres instances (paperless and nextcloud). Every one of them runs this root-then-drop-privileges pattern in its entrypoint. It also broke the Paperless and Nextcloud Redis instances, but **not** the Authelia Redis instance. That one has an explicit `command: redis-server ...` override, which replaces the image's entrypoint script entirely. Same image, same `securityContext`, different outcome, because a different code path runs. Two more turned up in a later pass: paperless-ngx, whose init script chowns its working folders, and uptime-kuma, whose entrypoint drops to its runtime user via `setpriv`.
 
 **Assumption 2: `runAsNonRoot: true` is safe to set on any container, since "obviously" you don't want it running as root.**
 
@@ -69,7 +71,7 @@ kubectl get pod <name> -n apps -o jsonpath='{.metadata.creationTimestamp}{"\n"}{
 kubectl logs <name> -n apps --previous
 ```
 
-**A restart count that looks low is not proof of health.** Two failures in this incident, paperless-ngx and uptime-kuma, surfaced only on a slower ReplicaSet rollout and were missed in the first sweep right after merge. They turned up about 30 minutes later during an extended verification pass, because I went back and checked for a fresh `creationTimestamp` with *zero* restarts since, not just "fewer restarts than expected." The bar for "fixed" is zero restarts on the current generation.
+**A restart count that looks low is not proof of health.** Two failures in this incident were missed in the first sweep right after merge. paperless-ngx had been crash-looping since the merge, but its restart count briefly looked survivable. uptime-kuma's new pod only appeared once its ReplicaSet rolled, later than the apps I checked first. They turned up about 30 minutes later during an extended verification pass, because I went back and checked for a fresh `creationTimestamp` with *zero* restarts since, not just "fewer restarts than expected." The bar for "fixed" is zero restarts on the current generation.
 
 ## The Logs Told the Real Story Every Time
 
@@ -119,7 +121,7 @@ securityContext:
 
 Each reverted file got an inline comment recording the specific verified failure mode instead of a vague "this broke things." The next person (or future me) tempted to retry a blanket capability drop across this manifest tree finds the evidence right there instead of rediscovering it the hard way.
 
-Final state: `allowPrivilegeEscalation: false` everywhere. That one is always safe here because it only blocks gaining privileges beyond what the process starts with; the entrypoint's `su-exec`/`setpriv` step drops privileges and never needs it. `capabilities.drop: [ALL]` stayed only where verified safe (cloudflared, gitea after its own fix, and several others). `runAsNonRoot: true` stayed only where the image's default user is verifiably non-root. Trivy's misconfiguration finding count went from 215 to 171: real progress, just not the full sweep the first PR claimed.
+Final state: `allowPrivilegeEscalation: false` everywhere. That one is always safe here because it only blocks gaining privileges beyond what the process starts with; the entrypoint's `su-exec`/`setpriv` step drops privileges and never needs it. `capabilities.drop: [ALL]` stayed only where verified safe (cloudflared and several others; gitea, as #95 showed, is not one of them). `runAsNonRoot: true` stayed only where the image's default user is verifiably non-root. Trivy's misconfiguration finding count went from 215 to 171: real progress, just not the full sweep the first PR claimed.
 
 ## The Lesson
 
