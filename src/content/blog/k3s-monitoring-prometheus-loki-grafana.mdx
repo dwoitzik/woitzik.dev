@@ -9,7 +9,7 @@ tags: ["Kubernetes", "Homelab", "Monitoring"]
 
 <em>Werbung: Dieser Beitrag enthält Amazon-Affiliate-Links (mit &#42; markiert). Als Amazon-Partner verdiene ich an qualifizierten Verkäufen. Für dich kostet es nichts extra.</em>
 
-Wenn um zwei Uhr nachts etwas kaputtgeht, brauchst du Metriken, Logs und Alerts, die dir sagen, was passiert ist. Das hier ist der Observability-Stack auf meinem Bare-Metal-k3s-Cluster: `kube-prometheus-stack` für Metriken und Alerting, Loki mit Garage S3 als Log-Speicher, Promtail, das per Ansible Logs von Nodes außerhalb von Kubernetes einsammelt, SNMP-Metriken vom MikroTik-Router und Grafana mit Authelia OIDC, damit ein Login für alles reicht. Das Ganze läuft auf einem [BMAX Mini PC\*](/go/4bv3yF1), das Netzwerk übernimmt ein [MikroTik RB5009\*](/go/4w08b21).
+Wenn um zwei Uhr nachts etwas kaputtgeht, brauchst du Metriken, Logs und Alerts, die dir sagen, was passiert ist. Das hier ist der Observability-Stack auf meinem k3s-Cluster (drei VMs auf einem Proxmox-Host): `kube-prometheus-stack` für Metriken und Alerting, Loki mit Garage S3 als Log-Speicher, Grafana Alloy für die Pod-Logs, Promtail, das per Ansible Logs von Nodes außerhalb von Kubernetes einsammelt, SNMP-Metriken vom MikroTik-Router und Grafana mit Authelia OIDC, damit ein Login für alles reicht. Das Ganze läuft auf einem [BMAX Mini PC\*](/go/4bv3yF1), das Netzwerk übernimmt ein [MikroTik RB5009\*](/go/4w08b21).
 
 > **🇬🇧 English:** Die englische Fassung dieses Artikels: [kube-prometheus-stack and Loki on k3s with Grafana SSO →](/blog/kube-prometheus-loki-grafana-k3s/).
 
@@ -20,9 +20,9 @@ Wenn um zwei Uhr nachts etwas kaputtgeht, brauchst du Metriken, Logs und Alerts,
 ```
 Metrics                          Logs
 ───────                          ────
-kube-prometheus-stack            Promtail (k8s DaemonSet)
+kube-prometheus-stack            Grafana Alloy (k8s DaemonSet)
   ├── Prometheus (30d retention)   ├── All pod logs
-  ├── Alertmanager                 └── System logs
+  ├── Alertmanager                 └── Node journal
   └── node-exporter (k8s)
                                  Promtail (Ansible, bare-metal)
 SNMP Exporter                      ├── /var/log/syslog
@@ -44,7 +44,7 @@ Alles landet in Grafana. Eine URL, ein SSO-Login, Metriken und Logs nebeneinande
 Das Helm-Chart kube-prometheus-stack bündelt den Prometheus Operator, Prometheus, Alertmanager, Grafana und die CRDs des Operators in einem Release.
 
 ```yaml
-# kubernetes/system/monitoring/kube-prometheus-stack.yaml
+# kubernetes/system/monitoring/application.yml (gekürzt)
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -54,7 +54,7 @@ spec:
   project: default
   source:
     repoURL: https://prometheus-community.github.io/helm-charts
-    targetRevision: 61.3.2
+    targetRevision: 93.11.1
     chart: kube-prometheus-stack
     helm:
       values: |
@@ -71,7 +71,7 @@ spec:
             storageSpec:
               volumeClaimTemplate:
                 spec:
-                  storageClassName: nfs-client
+                  storageClassName: nfs-hdd
                   accessModes: ["ReadWriteOnce"]
                   resources:
                     requests:
@@ -99,7 +99,7 @@ spec:
 
 **`crds.enabled`**: Der Schalter für die CRDs ist ein Chart-Value auf oberster Ebene und gehört nicht in den Block `prometheusOperator`. Helm ignoriert unbekannte Keys ohne Fehlermeldung, `prometheusOperator.crds.enabled: false` bewirkt also nichts, und das Chart installiert die CRDs trotzdem. Ich lasse das Chart sie installieren und synchronisiere die Application mit `ServerSideApply=true`: Die CRDs des Prometheus Operators sind zu groß für die Annotation `last-applied-configuration`, die ein clientseitiges Apply schreibt, und ohne die Option schlägt der Sync fehl. Wenn du die CRDs selbst verwalten willst, setz `crds.enabled: false` auf oberster Ebene.
 
-**`retention: 30d`** auf einem PVC mit `nfs-client`: Die Prometheus-Daten überstehen Pod-Neustarts und Node-Reboots. Ohne `storageSpec` liegen die Metriken nur im flüchtigen Speicher des Pods.
+**`retention: 30d`** auf einem PVC mit `nfs-hdd`: Die Prometheus-Daten überstehen Pod-Neustarts und Node-Reboots. Ohne `storageSpec` liegen die Metriken nur im flüchtigen Speicher des Pods. `nfs-hdd` ist eine StorageClass ohne Provisioner, dahinter steht ein statisches PV auf einem NFS-Export der Archiv-HDD. Bis Ende November lag die TSDB auf `nfs-client` und damit auf der Boot-NVMe des Hosts. Prometheus schrieb dort rund 5 GB pro Tag auf eine Platte, deren Verschleißanzeige schon bei 88 % stand (ADR-089). Monitoring-Daten sind die unkritischsten im Cluster, die langsamere HDD reicht dafür.
 
 **`ndots: 1`**: spart unnötige DNS-Anfragen. Mit dem Kubernetes-Standardwert 5 wird jeder Name mit weniger als fünf Punkten (zum Beispiel `api.github.com`) zuerst gegen jede Suchdomain aus der `resolv.conf` des Pods probiert, jeder Versuch ein NXDOMAIN, bevor die eigentliche Abfrage kommt. Mit `ndots: 1` werden Namen, die einen Punkt enthalten, zuerst so aufgelöst, wie sie dastehen. Einteilige Service-Namen wie `loki` laufen weiterhin über die Suchliste.
 
@@ -143,7 +143,7 @@ identity_providers:
       - client_id: grafana
         client_name: Grafana
         client_secret: "<bcrypt-hash>"
-        authorization_policy: one_factor
+        authorization_policy: two_factor
         redirect_uris:
           - https://monitoring.yourdomain.com/login/generic_oauth
         scopes:
@@ -158,7 +158,7 @@ identity_providers:
 Loki braucht dauerhaften Object Storage. Logs auf einem lokalen PVC verschwinden mit dem Node. Das übernimmt Garage, dieselbe schlanke S3-Instanz, die [schon für die Velero-Backups läuft](/blog/velero-garage-s3-backup-k3s-deutsch/).
 
 ```yaml
-# kubernetes/system/monitoring/loki.yaml
+# kubernetes/system/monitoring/loki.yml (gekürzt)
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -167,8 +167,8 @@ metadata:
 spec:
   project: default
   source:
-    repoURL: https://grafana.github.io/helm-charts
-    targetRevision: 6.6.2
+    repoURL: https://grafana-community.github.io/helm-charts
+    targetRevision: 6.55.0
     chart: loki
     helm:
       values: |
@@ -199,7 +199,7 @@ spec:
           compactor:
             working_directory: /var/loki/compactor
             retention_enabled: true
-            compaction_interval: 10m
+            compaction_interval: 1h
             retention_delete_delay: 2h
             delete_request_store: s3   # required in Loki 3 when retention is enabled
 
@@ -273,33 +273,43 @@ stringData:
   secret-access-key: "<garage-secret-key>"
 ```
 
-## Schritt 4: Promtail als DaemonSet
+## Schritt 4: Pod-Logs mit Grafana Alloy als DaemonSet
 
-Promtail hat ein eigenes Helm-Chart und läuft als DaemonSet, ein Pod pro Node, der alle Container-Logs einsammelt:
+Für die Pod-Logs lief anfangs das Promtail-Chart als DaemonSet. Grafana hat Promtail zugunsten von Grafana Alloy abgekündigt, der Long-Term-Support für Promtail endete Anfang 2026. Mitte November habe ich deshalb auf Alloy umgestellt. Alloy läuft ebenfalls als DaemonSet, ein Pod pro Node, und liest die Logdateien unter `/var/log/pods` direkt vom Node:
 
 ```yaml
-# kubernetes/system/monitoring/promtail.yaml
+# kubernetes/system/monitoring/loki.yml (Auszug)
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: promtail
+  name: alloy
   namespace: argocd
 spec:
   project: default
   source:
     repoURL: https://grafana.github.io/helm-charts
-    targetRevision: 6.16.4
-    chart: promtail
+    targetRevision: 1.16.0
+    chart: alloy
     helm:
       values: |
-        config:
-          clients:
-            - url: http://loki.monitoring.svc.cluster.local:3100/loki/api/v1/push
+        controller:
+          type: daemonset
+          volumes:
+            extra:
+              - name: alloy-data
+                hostPath:
+                  path: /var/lib/alloy
+                  type: DirectoryOrCreate
+        alloy:
+          storagePath: /var/lib/alloy
+          mounts:
+            varlog: true
+            extra:
+              - name: alloy-data
+                mountPath: /var/lib/alloy
 ```
 
-Promtail findet alle Pods über die Kubernetes-API, eine Konfiguration pro Dienst ist nicht nötig.
-
-Beachte, dass Grafana Promtail zugunsten von Grafana Alloy abgekündigt hat. Der Long-Term-Support für Promtail endete Anfang 2026. Die Konfiguration hier funktioniert weiterhin, eine neue Installation sollte aber gleich mit Alloy beginnen.
+Die Pipeline in Alloy (`discovery.kubernetes`, `discovery.relabel`, `loki.source.file`, `loki.write`) setzt dieselben Labels, die das Promtail-Chart erzeugt hat: `namespace`, `pod`, `container`, `app`, `job` und ein paar weitere. Bestehende LogQL-Abfragen, Dashboards und Alerts liefen nach dem Wechsel unverändert weiter. Die Lesepositionen liegen unter `/var/lib/alloy` auf dem Node, ein Neustart des Pods schickt also nichts doppelt und überspringt nichts. Zusätzlich liest Alloy mit `loki.source.journal` das systemd-Journal jedes Nodes (`job="node/journal"`).
 
 ## Schritt 5: node_exporter und Promtail auf Bare-Metal-Nodes
 
@@ -364,25 +374,20 @@ scrape_configs:
           __path__: /var/log/auth.log
 
   - job_name: docker
-    static_configs:
-      - targets: [localhost]
-        labels:
-          host: {{ inventory_hostname }}
-          __path__: /var/lib/docker/containers/*/*-json.log
-    pipeline_stages:
-      - json:
-          expressions:
-            output: log
-            stream: stream
-            container: attrs.name
-      - labels:
-          stream:
-          container:
-      - output:
-          source: output
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 30s
+    relabel_configs:
+      - target_label: host
+        replacement: {{ inventory_hostname }}
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+      - source_labels: ['__meta_docker_container_log_stream']
+        target_label: stream
 ```
 
-Ein Haken an der Zeile `container: attrs.name`, die genau so im Repo steht: Der `json-file`-Treiber von Docker schreibt ein `attrs`-Objekt nur, wenn im Daemon oder am Container die Log-Optionen `labels`, `env` (oder deren Regex-Varianten) oder `tag` gesetzt sind, und keine davon legt den Containernamen unter `name` ab. Die `daemon.json` in diesem Repo setzt nur `max-size` und `max-file`. `attrs.name` greift also nie, das Label `container` bleibt leer, und nur `stream` landet als Label in Loki. Wer Containernamen will, nimmt in Promtail `docker_sd_configs`, das sie über die Docker-API liest, und übernimmt `__meta_docker_container_name` per Relabeling als Label.
+Der Docker-Job findet die Container und ihre Logs über die Docker-API (`docker_sd_configs`) statt über die Logdateien. Bis Ende November stand hier ein Datei-Job auf `/var/lib/docker/containers/*/*-json.log` mit `container: attrs.name`, und der griff nie: Der `json-file`-Treiber von Docker schreibt ein `attrs`-Objekt nur, wenn im Daemon oder am Container die Log-Optionen `labels`, `env` (oder deren Regex-Varianten) oder `tag` gesetzt sind, und keine davon legt den Containernamen unter `name` ab. Die `daemon.json` in diesem Repo setzt nur `max-size` und `max-file`, das Label `container` blieb also auf jedem Host leer. `docker_sd_configs` holt den Namen aus der Docker-API, das Relabeling schneidet den führenden `/` ab. Der Preis: Promtail braucht dafür den Docker-Socket (`/var/run/docker.sock`, read-only gemountet), und Zugriff auf die Docker-API ist auf dem Host root-äquivalent.
 
 ## Schritt 6: MikroTik per SNMP überwachen
 

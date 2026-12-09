@@ -12,6 +12,8 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 When something breaks at 2am, you need metrics, logs, and alerts that tell you what happened. This is the observability stack on my bare-metal k3s cluster: `kube-prometheus-stack` for metrics and alerting, Loki with Garage S3 for log persistence, Promtail collecting logs from non-Kubernetes nodes via Ansible, SNMP metrics from the MikroTik router, and Grafana with Authelia OIDC, so there is one login for everything. It all runs on a [BMAX Mini PC\*](/go/4bv3yF1) with a [MikroTik RB5009\*](/go/4w08b21) handling the network.
 
+**Update (2026-12-09):** a few parts of this stack have changed since July. Pod logs now ship through Grafana Alloy; the Promtail DaemonSet from step 4 was removed on 2026-11-15. Prometheus and Loki keep their local state on a separate `nfs-hdd` storage class backed by the HDD, not on `nfs-client`, to take write load off the host's NVMe, and Prometheus also has `retentionSize: 12GiB`. The charts are at kube-prometheus-stack 93.11.1 and Loki 6.55.0. Loki chunks still go to Garage S3, and the Ansible Promtail on non-Kubernetes nodes (step 5) is unchanged.
+
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## The Architecture
@@ -43,7 +45,7 @@ Everything lands in Grafana. One URL, one SSO login, metrics and logs side by si
 The kube-prometheus-stack Helm chart bundles the Prometheus Operator, Prometheus, Alertmanager, Grafana, and the operator CRDs in one release.
 
 ```yaml
-# kubernetes/system/monitoring/kube-prometheus-stack.yaml
+# kubernetes/system/monitoring/application.yml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -53,7 +55,7 @@ spec:
   project: default
   source:
     repoURL: https://prometheus-community.github.io/helm-charts
-    targetRevision: 61.3.2
+    targetRevision: 87.2.1
     chart: kube-prometheus-stack
     helm:
       values: |
@@ -142,7 +144,7 @@ identity_providers:
       - client_id: grafana
         client_name: Grafana
         client_secret: "<bcrypt-hash>"
-        authorization_policy: one_factor
+        authorization_policy: two_factor
         redirect_uris:
           - https://monitoring.yourdomain.com/login/generic_oauth
         scopes:
@@ -157,7 +159,7 @@ identity_providers:
 Loki needs durable object storage. Logs on a local PVC disappear with the node. Garage, the same lightweight S3 instance [already deployed for Velero backups](/blog/velero-garage-k3s-backup/), handles this.
 
 ```yaml
-# kubernetes/system/monitoring/loki.yaml
+# kubernetes/system/monitoring/loki.yml
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -279,7 +281,7 @@ stringData:
 Promtail has its own Helm chart and runs as a DaemonSet, one pod per node, collecting all container logs:
 
 ```yaml
-# kubernetes/system/monitoring/promtail.yaml
+# kubernetes/system/monitoring/loki.yml (second Application in the file)
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -420,7 +422,7 @@ This gives you per-interface traffic counters, error counters, and operational s
 Grafana's sidecar watches for ConfigMaps with the label `grafana_dashboard: "1"` and imports them, so dashboards are version-controlled in Git:
 
 ```yaml
-# kubernetes/system/monitoring/loki-dashboard.yaml
+# kubernetes/system/monitoring/loki-dashboard.yml
 apiVersion: v1
 kind: ConfigMap
 metadata:

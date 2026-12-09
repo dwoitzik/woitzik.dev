@@ -14,6 +14,8 @@ MikroTik routers are powerful, but configuring them by hand in WinBox or the CLI
 
 Here's how I build that zero-trust firewall for RouterOS with the `terraform-routeros` provider. That provider is also the main reason I picked MikroTik over UniFi; the full [MikroTik vs Ubiquiti comparison](/blog/mikrotik-vs-ubiquiti-home-network-2026/) covers the rest of the trade-off.
 
+**Update (2026-12-09):** the rules below are the May 2026 version from `firewall.tf`. The rule set has since moved to `firewall_deterministic.tf` and `firewall_extra.tf`, the Minecraft port forward from section 3 was removed in July 2026 when the server moved behind a playit.gg tunnel, and Prometheus now runs in k3s instead of the Docker LXC. The default-deny anchors and the `place_before` pattern are unchanged.
+
 **[View the complete MikroTik IaC source code on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## The Core Philosophy: Default-Deny

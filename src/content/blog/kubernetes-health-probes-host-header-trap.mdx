@@ -13,15 +13,15 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 My three-node k3s cluster on a [BMAX Mini PC\*](/go/4bv3yF1) had about 20 long-lived services and not a single health probe. A process that hangs instead of crashing would go undetected forever, and Kubernetes would keep routing traffic to the unresponsive pod because nothing told it "this pod is alive but broken."
 
-The fix sounded simple: add `livenessProbe` and `readinessProbe` to every deployment. In practice it took five batches of probes, each live-tested against the running pods, and one gotcha that put a healthy pod into a restart loop because of a Host header mismatch.
+The fix sounded simple: add `livenessProbe` and `readinessProbe` to every deployment. In practice it took five batches of probes, each live-tested against the running pods, and one gotcha that made a healthy pod fail its probes and get restarted because of a Host header mismatch.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## The Host Header Trap
 
-Homepage was in batch two. I added a standard `httpGet` probe against `/api/healthcheck` on port 3000. Curled it manually from a busybox pod: `200`, probe works. Deployed it. Pod immediately entered a restart loop.
+Homepage was in batch two. I added a standard `httpGet` probe against `/api/healthcheck` on port 3000. Curled it manually inside the pod against `127.0.0.1`: `200`, probe works. Deployed it. The probes started failing and kubelet restarted the pod.
 
-`kubectl describe pod` showed 10 readiness failures and 1 liveness failure. The probe was failing because `HOMEPAGE_ALLOWED_HOSTS` is set to `home.woitzik.dev` plus loopback, a security setting that prevents host-header-based attacks. When kubelet sends an `httpGet` probe, it sends the Pod IP as the `Host` header. Homepage's Next.js host-validation middleware sees a bare IP in the Host header, finds it missing from the allowlist, and returns `400`. Kubelet treats `400` as failure.
+`kubectl describe pod` showed 10 readiness failures, 4 liveness failures and one real restart. The probe was failing because `HOMEPAGE_ALLOWED_HOSTS` is set to `home.woitzik.dev` plus loopback, a security setting that prevents host-header-based attacks. When kubelet sends an `httpGet` probe, it sends the Pod IP as the `Host` header. Homepage's Next.js host-validation middleware sees a bare IP in the Host header, finds it missing from the allowlist, and returns `400`. Kubelet treats `400` as failure.
 
 The fix is a `Host` header override on the probe, not loosening the allowlist:
 
@@ -32,17 +32,17 @@ livenessProbe:
     port: 3000
     httpHeaders:
       - name: Host
-        value: localhost
+        value: "localhost:3000"
 readinessProbe:
   httpGet:
     path: /api/healthcheck
     port: 3000
     httpHeaders:
       - name: Host
-        value: localhost
+        value: "localhost:3000"
 ```
 
-The same issue hit Nextcloud (`NEXTCLOUD_TRUSTED_DOMAINS` only permits `nextcloud.woitzik.dev`) and Paperless (`PAPERLESS_ALLOWED_HOSTS` is an explicit domain/IP allowlist). All three needed a `Host` override: `localhost` for Homepage, the public hostname for Nextcloud and Paperless (see batch 5). Without it, the probes fail on a security feature doing exactly what it's supposed to do.
+The same issue hit Nextcloud (`NEXTCLOUD_TRUSTED_DOMAINS` only permits `nextcloud.woitzik.dev`) and Paperless (`PAPERLESS_ALLOWED_HOSTS` is an explicit domain/IP allowlist). All three needed a `Host` override: `localhost:3000` for Homepage, the public hostname for Nextcloud and Paperless (see batch 5). Without it, the probes fail on a security feature doing exactly what it's supposed to do.
 
 **If your app validates the Host header, your kubelet probes will fail without this override.** It's easy to miss, and few probe tutorials mention it.
 
@@ -88,7 +88,7 @@ I tested each endpoint against the running pod, via port-forward or in-container
 - **gitea**: `/api/healthz` → `{"status":"pass"}`
 - **headscale**: `/health` on the HTTP port → `{"status":"pass"}`
 - **home-assistant**: `/manifest.json`, public, no auth token needed unlike `/api/*`, returns 200 once the frontend is serving
-- **homepage**: `/api/healthcheck` → `"up"` (with the `Host: localhost` override from the gotcha above)
+- **homepage**: `/api/healthcheck` → `"up"` (with the `Host: localhost:3000` override from the gotcha above)
 
 Each got generous `initialDelaySeconds` and `failureThreshold` values to avoid flapping during normal startup. Home Assistant in particular can take 30+ seconds to initialize its integrations.
 

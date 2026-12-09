@@ -15,6 +15,8 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 MikroTik vs Ubiquiti UniFi is the networking debate that never dies in homelab circles. I have run both: a <AffiliateLink href="/go/4w08b21">MikroTik RB5009</AffiliateLink> as my primary router for over two years, with every firewall rule and VLAN managed in Terraform, and Ubiquiti UniFi gear in a friend's lab where I helped with the deployment. This is a practical breakdown of what each platform delivers for a homelab that runs Proxmox VE, k3s, and zero-trust networking, not a spec-sheet comparison.
 
+**Update (2026-12-09):** Ubiquiti's own store lists the original UniFi Dream Router (UDR) as sold out, and retailers list it as discontinued. Its successor is the Dream Router 7 (UDR7) with Wi-Fi 7. What this post says about UniFi Network, ease of use, IDS/IPS and Terraform applies to both; the hardware figures in the table are for the UDR.
+
 ## TL;DR: The Verdict
 
 **MikroTik RB5009** if you want maximum control, Terraform-native automation, and the best price-to-performance in router hardware. The learning curve is steep, and the ceiling is much higher.
@@ -45,7 +47,7 @@ MikroTik is for engineers who want to own their network stack. Ubiquiti is for p
 
 The **RB5009** is an industrial-looking metal box. No Wi-Fi, no antennas, no RGB. It has seven Gigabit Ethernet ports, one 2.5 Gigabit port, one 10G SFP+ cage, and a USB 3.0 port. The CPU and switch chip sit against the case, which works as a heat sink: no fan, no noise. It is built to live in a rack or on a shelf without anyone noticing it. At 220 x 125 x 22 mm it fits on a shelf in a 10-inch rack (I use a [DIGITUS 10" rack\*](/go/4pGBkxb) for mine).
 
-The **UniFi Dream Router** (UDR) is designed to be seen. It is a white, cylindrical unit with a built-in Wi-Fi 6 access point and a small LED status ring. It looks like it belongs in a living room, not a server closet. The build quality is good (solid plastic, well ventilated), but it is made for a desk or shelf, not a rack. The form factor says "consumer product" while the RB5009 says "networking equipment."
+The **UniFi Dream Router** (UDR) is designed to be seen. It is a white, cylindrical unit with a built-in Wi-Fi 6 access point and a small status display. It looks like it belongs in a living room, not a server closet. The build quality is good (solid plastic, well ventilated), but it is made for a desk or shelf, not a rack. The form factor says "consumer product" while the RB5009 says "networking equipment."
 
 **Winner: MikroTik RB5009** for homelab use. The fanless design, rack-friendly shape, and 10G SFP+ port make it the better infrastructure component. The UDR wins on living-room looks if that matters to you.
 
@@ -85,6 +87,7 @@ Here is the actual Terraform code that creates the final drop rule in my firewal
 resource "routeros_ip_firewall_filter" "fwd_99_drop_all" {
   action  = "drop"
   chain   = "forward"
+  log     = false
   comment = "99: Global - Final Drop (Zero Trust Policy)"
 }
 ```
@@ -101,12 +104,13 @@ The tradeoff is that UniFi's IDS/IPS is a black box. You cannot write your own s
 
 Both platforms support WireGuard and OpenVPN. The implementation differences matter.
 
-**MikroTik RB5009** runs WireGuard natively in RouterOS 7, with multiple peers, per-peer allowed addresses, preshared keys, and persistent keepalive. That covers site-to-site and remote access. I ran WireGuard on my RB5009 for [remote access to the homelab](/blog/mikrotik-wireguard-vpn-terraform/) until May 2026, when [Headscale](/blog/headscale-oidc-k3s-authelia/) replaced it. The Terraform code looked like this:
+**MikroTik RB5009** runs WireGuard natively in RouterOS 7, with multiple peers, per-peer allowed addresses, preshared keys, and persistent keepalive. That covers site-to-site and remote access. I ran WireGuard on my RB5009 for [remote access to the homelab](/blog/mikrotik-wireguard-vpn-terraform/) until May 2026, when [Headscale](/blog/headscale-oidc-k3s-authelia/) replaced it. The Terraform code looked like this (values from `locals` filled in):
 
 ```hcl
-resource "routeros_interface_wireguard" "wg0" {
-  listen_port = 13231
-  name        = "wg0"
+resource "routeros_wireguard" "wg_vpn" {
+  name        = "wg-roadwarrior"
+  listen_port = 51820
+  comment     = "Remote Access VPN"
 }
 ```
 
@@ -124,7 +128,7 @@ Both platforms support VLAN tagging, trunk ports, and access ports. The implemen
 
 **MikroTik** handles VLANs through bridge VLAN filtering on a single bridge. All physical ports join one bridge, and VLANs are entries in the bridge's VLAN table. On the RB5009 this is offloaded to the Marvell 88E6393X switch chip, so tagged traffic between ports on the same VLAN is switched in hardware at wire speed. Routing between VLANs still goes through the CPU.
 
-The Terraform code for my entire VLAN matrix (five VLANs, trunk ports, access ports, IP addresses, and DHCP servers) is about 100 lines of HCL. Adding a VLAN means changing one map and running `terraform apply`.
+The Terraform code for my entire VLAN matrix (five VLANs, trunk ports, access ports, IP addresses, and DHCP servers) is a little over 200 lines of HCL. Adding a VLAN means changing one map and applying the plan through a PR comment.
 
 **UniFi** handles VLANs as "networks" in the controller. Each VLAN is a separate network object with its own subnet, DHCP scope, and firewall rules. Trunk ports are configured per switch port in the UI. Treating each VLAN as a first-class object is intuitive, but it ties you to the controller for management.
 
@@ -138,7 +142,7 @@ Whichever you pick, check the VLAN matrix before you configure anything. The [VL
 
 This is where MikroTik pulls away for any homelab running infrastructure as code.
 
-The **RouterOS Terraform provider** (`terraform-routeros/routeros`) is mature, actively maintained, and covers nearly every RouterOS resource: interfaces, bridges, VLANs, firewall rules, DHCP, DNS, WireGuard, routing, and more. You can define the whole network stack in HCL, version it in Git, and apply changes through a CI pipeline. That is how I run my homelab: every MikroTik change goes through a PR, gets reviewed, and is applied by a GitHub Actions workflow triggered from a PR comment (Atlantis did this job until August 2026).
+The **RouterOS Terraform provider** (`terraform-routeros/routeros`) is mature and covers nearly every RouterOS resource: interfaces, bridges, VLANs, firewall rules, DHCP, DNS, WireGuard, routing, and more. One caveat as of December 2026: the last release (v1.99.1) dates from March 2026, and users in the issue tracker are openly asking whether the project is still maintained. You can define the whole network stack in HCL, version it in Git, and apply changes through a CI pipeline. That is how I run my homelab: every MikroTik change goes through a PR, gets reviewed, and is applied by a GitHub Actions workflow triggered from a PR comment (Atlantis did this job until August 2026).
 
 On the Ubiquiti side, there is no official Terraform provider. The community provider `paultyng/unifi` does cover networks, WLANs, port profiles, and firewall rules, but its repository was archived in April 2026, and community forks carry it on with no guarantee they keep up with new UniFi Network releases. Every controller update risks breaking your IaC, and anything the provider does not model has to be clicked in the UI.
 
@@ -204,11 +208,11 @@ MikroTik's firewall is more configurable but needs manual hardening. RouterOS ha
 
 ### Can I Manage MikroTik with Terraform?
 
-Yes. The `routeros` provider is mature and actively maintained, at version 1.x, and supports RouterOS 7. It covers interfaces, bridges, VLANs, firewall rules, DHCP, DNS, WireGuard, routing, and more. I manage my entire RB5009 configuration through Terraform: every change goes through Git, gets reviewed, and is applied by a PR-comment GitHub Actions workflow. See the [Terraform VLAN filtering article](/blog/mikrotik-vlan-filtering-terraform-proxmox/) for a real-world example.
+Yes. The `routeros` provider is mature, at version 1.x, and supports RouterOS 7, although no new release has shipped since March 2026 (v1.99.1). It covers interfaces, bridges, VLANs, firewall rules, DHCP, DNS, WireGuard, routing, and more. I manage my entire RB5009 configuration through Terraform: every change goes through Git, gets reviewed, and is applied by a PR-comment GitHub Actions workflow. See the [Terraform VLAN filtering article](/blog/mikrotik-vlan-filtering-terraform-proxmox/) for a real-world example.
 
 ### What Is the Best MikroTik Router for a Homelab?
 
-The RB5009 is the sweet spot. It has seven Gigabit ports plus one 2.5G port (enough for most homelabs), a 10G SFP+ uplink, a switch chip that offloads VLAN filtering, and RouterOS 7 with the full feature set. The hEX S (€70) is the budget option, but it has only a 1G SFP port and a much weaker CPU and switch chip. The CCR2004 (€300+) is overkill for home use unless you need 10 Gbps routing throughput.
+The RB5009 is the sweet spot. It has seven Gigabit ports plus one 2.5G port (enough for most homelabs), a 10G SFP+ uplink, a switch chip that offloads VLAN filtering, and RouterOS 7 with the full feature set. The hEX S (around €70) is the budget option, but it has only five Gigabit ports, one SFP port (2.5G on the current 2025 model) and a much weaker dual-core CPU. The CCR2004 (from around €380) is overkill for home use unless you need 10 Gbps routing throughput.
 
 ## Conclusion
 

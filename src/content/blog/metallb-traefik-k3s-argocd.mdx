@@ -76,7 +76,7 @@ This deploys the MetalLB controller and speaker pods but does not configure any 
 Since v0.13, MetalLB is configured through Kubernetes CRDs instead of a ConfigMap. Two resources are required: an `IPAddressPool` that defines the range, and an `L2Advertisement` that tells MetalLB to announce those IPs via ARP on the local network.
 
 ```yaml
-# kubernetes/system/metallb-config/pool.yaml
+# kubernetes/system/metallb-config/pool.yml
 apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
 metadata:

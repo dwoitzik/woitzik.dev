@@ -34,7 +34,7 @@ This is the gear I run myself. I am not claiming any of it will be discounted. I
 
 ### Backup Target
 
-A [Seagate Portable 2TB External HDD*](/go/4vxwLpY) is the least exciting purchase on this page and the one most likely to save you. It is my directly attached backup target, not a complete 3-2-1 strategy. If you do not have a backup target yet, buy this before any compute upgrade.
+A [Seagate Portable 2TB External HDD*](/go/4vxwLpY) is the least exciting purchase on this page and the one most likely to save you. My own directly attached backup target is its sibling, a 2TB Seagate Expansion on USB 3.0, and it is not a complete 3-2-1 strategy. If you do not have a backup target yet, buy this before any compute upgrade.
 
 Read the [backup restore test writeup](/blog/backup-restore-test-never-verified-network-conflict/) before you trust it with data.
 
@@ -42,7 +42,7 @@ Read the [backup restore test writeup](/blog/backup-restore-test-never-verified-
 
 If containers are getting OOM-killed, check memory before buying a new machine. I upgraded my node with a [Crucial 64GB DDR4 SODIMM Kit*](/go/3QZejZn). Match the generation exactly: DDR4 and DDR5 are not interchangeable.
 
-The [k3s OOM cascade article](/blog/k3s-cascading-failure-oomkill-dns-storm/) is the long version of why this upgrade mattered in my lab.
+Check the container's memory limit too. In the [k3s OOM cascade article](/blog/k3s-cascading-failure-oomkill-dns-storm/) the OOMKill came from a 1 GiB limit set months earlier, not from the host running out of RAM.
 
 ### Cooling and Cable Management
 

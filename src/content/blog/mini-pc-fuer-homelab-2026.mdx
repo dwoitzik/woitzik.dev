@@ -30,7 +30,7 @@ Die Amazon-Preise für Mini-PCs schwanken ständig und hängen vom Händler ab. 
 
 Wenn du es kurz willst: Der **[Beelink S12 Pro*](/go/4gGnuZ3)** ist der beste Allrounder für ein Homelab, das Proxmox, Container oder schlanke VMs rund um die Uhr laufen lassen soll. Brauchst du zwei 2,5GbE-Ports und die Möglichkeit, auf 64GB RAM zu gehen, ist der **[GMKtec M5 Ultra*](/go/4gN53Sv)** die flexible Wahl. Er kommt mit 16GB, plane also ein 2x16GB-Kit ein, wenn du ab dem ersten Tag 32GB willst.
 
-<em>Hinweis zu dieser Liste: Eine frühere Version hat den Beelink EQ12, den Beelink SER5 Pro und den GMKtec NucBox K6 empfohlen. Ich habe im September 2026 jede dieser Produktseiten auf amazon.de geprüft, und keines der drei Geräte wird auf dem deutschen Marktplatz noch verkauft. Das Angebot des EQ12 ist komplett verschwunden, und einen SER5 Pro mit 5625U gibt es nicht. Ich verweise lieber auf Hardware, die du kaufen kannst, als weiter auslaufende Modelle zu empfehlen. Alle Empfehlungen unten sind deshalb aktuell auf amazon.de gelistet. Der Preis dafür: Der Einstieg liegt jetzt bei etwa 350 € statt 190 €. Der N100 ist nicht teurer geworden, die günstigen Angebote sind verschwunden.</em>
+<em>Hinweis zu dieser Liste: Eine frühere Version hat den Beelink EQ12, den Beelink SER5 Pro und den GMKtec NucBox K6 empfohlen. Ich habe im September 2026 jede dieser Produktseiten auf amazon.de geprüft, und keines der drei Geräte wird auf dem deutschen Marktplatz noch verkauft. Das Angebot des EQ12 ist komplett verschwunden, und einen SER5 Pro mit 5625U gibt es nicht. Ich verweise lieber auf Hardware, die du kaufen kannst, als weiter auslaufende Modelle zu empfehlen. Alle Empfehlungen unten sind deshalb aktuell auf amazon.de gelistet. Der Preis dafür: Der Einstieg liegt jetzt bei etwa 350 € statt 155 bis 190 €. Der N100 ist nicht teurer geworden, die günstigen Angebote sind verschwunden.</em>
 
 ## Auswahlkriterien: Worauf es bei einem Homelab-Mini-PC ankommt
 
@@ -83,7 +83,7 @@ Der SER5 MAX ist die Empfehlung für Leistung. Der Ryzen 7 7735U bietet 8 Kerne 
 
 Der Preis dafür ist der Stromverbrauch. Der Leerlaufverbrauch liegt spürbar über dem des N100, und beim Dauerkompilieren ist der Lüfter hörbar. Ist diese Maschine dein Haupt-Proxmox-Host mit mehr als 10 Containern, rechtfertigt die Leistung das. Laufen darauf nur Pi-hole und ein paar schlanke Dienste, ist der N100 die klügere Wahl.
 
-Zwei Dinge solltest du vor dem Kauf wissen. Erstens sind die 16GB hier **LPDDR5, fest auf dem Board verlötet**. Anders als das DDR4-SO-DIMM im S12 Pro lässt sich der Speicher nicht tauschen. Die 500GB-NVMe kannst du durch eine größere ersetzen, der RAM bleibt, wie er ist. Zweitens hat das Gerät einen einzelnen 2,5GbE-Port, es gilt also derselbe Vorbehalt wie beim S12 Pro.
+Zwei Dinge solltest du vor dem Kauf wissen. Erstens sind die 16GB hier **LPDDR5, fest auf dem Board verlötet**. Anders als das DDR4-SO-DIMM im S12 Pro lässt sich der Speicher nicht tauschen. Die 500GB-NVMe kannst du ersetzen oder über den zweiten M.2-Slot ergänzen, der RAM bleibt, wie er ist. Zweitens hat das Gerät einen einzelnen 2,5GbE-Port, es gilt also derselbe Vorbehalt wie beim S12 Pro.
 
 **Vorteile:**
 - 8 Kerne / 16 Threads mit viel Multi-Thread-Reserve
@@ -166,7 +166,7 @@ Zwei Dinge solltest du beachten. Erstens sind die 16GB ein vorinstalliertes DDR4
 | Modell           | M.2-Slots         | SATA-Schacht | NIC                                          |
 | ---------------- | ----------------- | ------------ | -------------------------------------------- |
 | Beelink S12 Pro  | 1                 | 2,5 Zoll     | 1x 1GbE (laut Beelink; Angebot nennt 2,5GbE) |
-| Beelink SER5 MAX | 1                 | Nein         | 1x 2,5GbE                                    |
+| Beelink SER5 MAX | 2                 | Nein         | 1x 2,5GbE                                    |
 | GMKtec M5 Ultra  | 2                 | Nein         | 2x 2,5GbE                                    |
 | Intel NUC 13 Pro | 1x 2280 + 1x 2242 | Nur H-Kit    | 1x 2,5GbE (Intel i226-V)                     |
 
@@ -209,7 +209,7 @@ In 80 % der Homelab-Fälle ja. Ein einzelner Ryzen-7-Mini-PC mit 32GB RAM kann P
 
 ### Wie laut sind die Geräte?
 
-Der S12 Pro mit N100 ist im Leerlauf fast lautlos und unter mittlerer Last leise. Aus einem Meter Entfernung hörst du ihn nicht. SER5 MAX und M5 Ultra haben unter Dauerlast hörbare Lüfter, der M5 Ultra ist der lauteste der Gruppe. Ist Lautstärke dein Hauptkriterium, sind S12 Pro und Intel NUC 13 Pro die leisesten Optionen mit ernstzunehmender Rechenleistung.
+Gemessen habe ich keines der vier Geräte. Ein N100 mit 6 W TDP muss im Leerlauf und unter mittlerer Last wenig Wärme abführen, der Lüfter des S12 Pro hat entsprechend wenig zu tun. SER5 MAX und M5 Ultra führen unter Dauerlast deutlich mehr Wärme ab, rechne dort mit hörbaren Lüftern. Ist Lautstärke dein Hauptkriterium, sind S12 Pro und Intel NUC 13 Pro die leisesten Optionen mit ernstzunehmender Rechenleistung.
 
 ### Lieber einen starken Mini-PC oder mehrere günstige?
 
@@ -217,7 +217,7 @@ Mehrere günstige, fast immer. Ein einzelnes Gerät ist ein Single Point of Fail
 
 ### Welcher Mini-PC ist am besten für Proxmox?
 
-Für einen einzelnen Proxmox-Node reicht der Beelink S12 Pro, wenn 16GB für deine VMs genügen. Brauchst du mehr als 16GB oder getrennte Uplinks, ist der GMKtec M5 Ultra die Wahl: zwei 2,5GbE-Ports und zwei SO-DIMM-Slots bis 64GB. Auf allen vier lässt sich Proxmox VE installieren. Am reibungslosesten läuft es auf dem Intel NUC 13 Pro dank der Intel-i226-V-NIC und voller Kernel-Unterstützung. Günstige Geräte mit Realtek-2,5GbE-NICs laufen mit Proxmox problemlos, brauchen bei viel Bridge-Traffic aber eventuell einen angepassten `r8169`-Treiber. Die Ryzen-Plattformen (Beelink, GMKtec) nutzen Standard-x86-Chipsätze, die der Proxmox-Kernel unterstützt. Wie oben gesagt: Diese vier Geräte habe ich nicht selbst getestet. Mein eigener Proxmox-Host ist ein Mini-PC mit Ryzen 7 5825U.
+Für einen einzelnen Proxmox-Node reicht der Beelink S12 Pro, wenn 16GB für deine VMs genügen. Brauchst du mehr als 16GB oder getrennte Uplinks, ist der GMKtec M5 Ultra die Wahl: zwei 2,5GbE-Ports und zwei SO-DIMM-Slots bis 64GB. Auf allen vier lässt sich Proxmox VE installieren. Am reibungslosesten läuft es auf dem Intel NUC 13 Pro dank der Intel-i226-V-NIC und voller Kernel-Unterstützung. Günstige Geräte mit Realtek-2,5GbE-NICs laufen mit Proxmox problemlos, brauchen bei viel Bridge-Traffic aber eventuell Realteks eigenen Treiber `r8125` statt des Kernel-Treibers `r8169`. Die Ryzen-Plattformen (Beelink, GMKtec) nutzen Standard-x86-Chipsätze, die der Proxmox-Kernel unterstützt. Wie oben gesagt: Diese vier Geräte habe ich nicht selbst getestet. Mein eigener Proxmox-Host ist ein Mini-PC mit Ryzen 7 5825U.
 
 ### Was ist 2026 eine gute Alternative zum Intel NUC?
 
@@ -229,7 +229,7 @@ Der Raspberry Pi ist eine legitime Homelab-Option für schlanke, stromsparende A
 
 ## Fazit
 
-Der Markt für Homelab-Mini-PCs ist 2026 gut, aber die Einstiegsklasse ist dünner geworden. Als dieser Ratgeber zum ersten Mal erschien, kostete der günstigste brauchbare N100 auf amazon.de etwa 190 €. Diese Angebote sind verschwunden, und der günstigste N100, den ich aktuell bestätigen kann, liegt bei etwa 350 €, also ungefähr beim Doppelten. Die Hardware ist weder schlechter noch teurer in der Herstellung geworden, die günstigen Marktplatz-Angebote sind verschwunden. Plane dein Budget entsprechend und prüf vor dem Kauf den aktuellen Preis, denn der Abstand zwischen einem N100 für 350 € und einem Ryzen 7 für 520 € (vor jedem RAM-Upgrade) ist die eigentliche Entscheidung, die du triffst.
+Der Markt für Homelab-Mini-PCs ist 2026 gut, aber die Einstiegsklasse ist dünner geworden. Als dieser Ratgeber zum ersten Mal erschien, lagen die günstigsten N100-Angebote, die er auf amazon.de nannte, bei etwa 155 bis 190 €. Diese Angebote sind verschwunden, und der günstigste N100, den ich aktuell bestätigen kann, liegt bei etwa 350 €, also ungefähr beim Doppelten. Die Hardware ist weder schlechter noch teurer in der Herstellung geworden, die günstigen Marktplatz-Angebote sind verschwunden. Plane dein Budget entsprechend und prüf vor dem Kauf den aktuellen Preis, denn der Abstand zwischen einem N100 für 350 € und einem Ryzen 7 für 520 € (vor jedem RAM-Upgrade) ist die eigentliche Entscheidung, die du triffst.
 
 Für mich ist der Beelink S12 Pro die Standardantwort: einstellige Watt-Zahlen im Leerlauf für ein Gerät, das rund um die Uhr läuft, und genug N100-Reserve für Proxmox, Container und leichte VMs. Brauchst du die zweite NIC oder ein Gerät, das auf 64GB wachsen kann, ist der GMKtec M5 Ultra die Wahl. Plane das RAM-Kit ein.
 

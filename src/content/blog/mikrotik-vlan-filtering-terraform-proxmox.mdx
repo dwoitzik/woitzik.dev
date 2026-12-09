@@ -11,7 +11,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-If you have ever configured VLANs on a MikroTik router, you know the pain. I run the [RB5009\*](/go/4w08b21) because its switch chip offloads bridge VLAN filtering to hardware (how it stacks up against a UniFi Dream Router is in [MikroTik vs Ubiquiti UniFi for a homelab](/blog/mikrotik-vs-ubiquiti-home-network-2026/)). On RouterOS 6, cheaper models like the hEX did bridge VLAN filtering on the CPU; RouterOS 7 added hardware offload for the hEX's MT7621 chip as well, so check the switch chip of your model before you assume either way. Moving from the legacy switch-chip VLAN configuration to **Bridge VLAN Filtering** is also the classic way to lock yourself out of the router.
+If you have ever configured VLANs on a MikroTik router, you know the pain. I run the [RB5009\*](/go/4w08b21), whose switch chip offloads bridge VLAN filtering to hardware (how it stacks up against a UniFi Dream Router is in [MikroTik vs Ubiquiti UniFi for a homelab](/blog/mikrotik-vs-ubiquiti-home-network-2026/)). On RouterOS 6, cheaper models like the hEX did bridge VLAN filtering on the CPU; RouterOS 7 added hardware offload for the hEX's MT7621 chip as well, so check the switch chip of your model before you assume either way. Moving from the legacy switch-chip VLAN configuration to **Bridge VLAN Filtering** is also the classic way to lock yourself out of the router.
 
 Add a virtualization host like Proxmox VE, which needs a trunk port carrying several tagged VLANs, and the complexity multiplies. Label your cables early: a [Brother Labelmaker\*](/go/4wcr4PG) saved me hours of tracing connections during a VLAN migration. Doing all of this in WinBox is a recipe for configuration drift and late-night outages.
 
@@ -96,7 +96,7 @@ resource "routeros_interface_bridge_port" "mgmt_port" {
 
 ## 2. Creating the VLAN Interfaces
 
-A bridge connects physical ports, but the router itself needs an IP address in each VLAN to act as the default gateway. That takes one VLAN interface per VLAN on top of `bridge1`, generated with `for_each` from the locals block:
+A bridge connects physical ports, but the router itself needs an IP address in each VLAN to act as the default gateway. That takes one VLAN interface per VLAN on top of `bridge1`, generated with `for_each` from the locals block (VLAN 10 is defined the same way in its own resources, see below):
 
 ```hcl
 resource "routeros_interface_vlan" "vlans" {
@@ -120,30 +120,28 @@ This is the hardest part of MikroTik configuration, and where Terraform helps mo
 
 If `bridge1` itself is missing from the `tagged` list, traffic never reaches the router's CPU, and DHCP and routing for that VLAN fail entirely.
 
-### The Admin VLAN Override
+### The Management VLAN Outside the Map
 
-First, define the Admin VLAN (`vlan100`) explicitly, tagged on the CPU (`core_bridge`) and the Proxmox trunk.
+The management VLAN (10) is not in `homelab_vlans`. It gets its own VLAN interface, gateway IP and bridge entry, tagged on the CPU (`core_bridge`) and the Proxmox trunk, with no access ports:
 
 ```hcl
-resource "routeros_interface_bridge_vlan" "vlan100_mgmt" {
+resource "routeros_interface_bridge_vlan" "vlan10" {
   bridge   = routeros_interface_bridge.core_bridge.name
-  vlan_ids = [100]
+  vlan_ids = [10]
   tagged = [
     routeros_interface_bridge.core_bridge.name,
     local.proxmox_port
   ]
-  # Note: ether2 is dynamically added as untagged by its PVID
 }
 ```
 
 ### The Dynamic Matrix Loop
 
-The remaining VLANs come from one loop. It computes the `untagged` ports by reading `local.rpi_port_mapping` and selecting every port whose PVID matches the VLAN.
+Every VLAN in the map comes from one loop. It computes the `untagged` ports by reading `local.rpi_port_mapping` and selecting every port whose PVID matches the VLAN, and adds the admin workstation port `ether2` for VLAN 100:
 
 ```hcl
 resource "routeros_interface_bridge_vlan" "vlan_matrix" {
-  # Loop through all VLANs EXCEPT 100 (since we handled it above)
-  for_each = { for k, v in local.homelab_vlans : k => v if v != 100 }
+  for_each = local.homelab_vlans
 
   bridge   = routeros_interface_bridge.core_bridge.name
   vlan_ids = [each.value]
@@ -153,9 +151,10 @@ resource "routeros_interface_bridge_vlan" "vlan_matrix" {
     local.proxmox_port
   ]
 
-  untagged = [
-    for port, vlan in local.rpi_port_mapping : port if vlan == each.value
-  ]
+  untagged = concat(
+    [for port, vlan in local.rpi_port_mapping : port if vlan == each.value],
+    each.value == 100 ? ["ether2"] : []
+  )
 }
 ```
 

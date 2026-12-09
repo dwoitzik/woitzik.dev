@@ -10,7 +10,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-paperless-gpt was generating plausible-looking, entirely fabricated German OCR text for my scanned documents. The model returned confident, grammatically correct German for pages that were actually invoices, receipts, and handwritten notes, and the titles it assigned were just as fictional.
+paperless-gpt was generating plausible-looking, entirely fabricated German OCR text for my scanned documents. The model returned confident, grammatically correct German that had nothing to do with the page in front of it, and the titles it assigned were just as fictional.
 
 The cause was not a bug in paperless-gpt. A configuration error sent page images to a text-only model that could not see images at all, and the model did what language models do with input they can't process: it made something up.
 
@@ -35,28 +35,13 @@ env:
 
 paperless-gpt's OCR provider sends page images to whatever model `VISION_LLM_MODEL` names. In this setup there was no capability check and no error when the model couldn't handle images. The page image never reached anything that could interpret it, so the model answered from the only input it had, the prompt text, which asks for the content of a document page.
 
-For a scanned German invoice, the model would generate something like:
-
-```
-Rechnung Nr. 2024-0847
-Betrag: €1.247,83
-Firma: Mustermann GmbH
-```
-
-Confident, grammatically correct, and entirely fictional. The real document might have been a parking ticket, a utility bill, or a handwritten note. The model couldn't tell, because it never saw the image.
+The output was confident, grammatically correct, and entirely fictional. The model couldn't tell what the page showed, because it never saw the image.
 
 ## How Many Documents Were Affected
 
-The pipeline ran with this misconfiguration for several weeks. Every image-based document (scanned PDFs, photographed receipts, screenshots) received fabricated OCR content. Text-based documents (digital PDFs with selectable text) were unaffected because paperless-gpt uses the embedded text layer, not the vision model, for those.
+The vision setting pointed at a text-only model from the day I deployed paperless-gpt: first at `gemma2:27b`, which cannot read images either, and from 2026-06-22 at `qwen2.5-coder:7b`. The fix went in on 2026-06-24, so the window was six days, not weeks. In that time the pipeline wrote fabricated OCR text and matching nonsense titles for several real documents.
 
-The affected documents had titles like:
-
-```
-Rechnung Nr. 2024-1847 — Firma Schmidt & Partner
-GEPRÜFT — Handelsregister HRB 12345
-```
-
-The titles were made up, but they looked real enough that I didn't notice until I searched for a specific invoice and found a document titled with a company name I didn't recognize. The scanned image showed a utility bill from a different provider entirely.
+Five of them stood out, and they had a twist. The data-quality pass after the fix found that these five were genuine, perfectly legible German letters and notices, scanned upside down. The text-only model had invented content for them, but the working vision model produced nonsense for the same rotated pages too: garbled German-looking text from one model, random Thai script from the other. Neither could cope with a page turned 180°. Rotating the five with Paperless's own `rotate` bulk action and re-running OCR fixed them. Since then, the first thing I check on any "the AI hallucinated this" report is the orientation of the source scan.
 
 ## The Fix
 
@@ -71,7 +56,7 @@ env:
 
 `minicpm-v` (MiniCPM-V 2.6, 8B parameters in Ollama's library) is a small vision-language model that takes images and returns text. It is less capable than larger models, but it can actually see the page and produce real OCR text.
 
-Switching the model did not repair the damage. paperless-gpt doesn't re-process documents on its own, and the fabricated content was already written to the Paperless database, so every affected document had to be re-OCRed by hand.
+Switching the model did not repair the damage. paperless-gpt doesn't re-process documents on its own, and the fabricated content was already written to the Paperless database, so the affected documents had to be queued for OCR again.
 
 ## The Ollama iGPU Problem
 
@@ -85,21 +70,21 @@ The crash pattern:
 vk::DeviceLostError: the GPU has been lost
 ```
 
-451 crashes in a single day, under paperless-gpt's auto-tagging backlog, which worked out to roughly one crash per request under concurrent load. Each crash kills the Ollama inference process and every in-flight request with it. paperless-gpt, Open WebUI, and anything else using Ollama saw connection refused errors.
+451 crashes in a single day, under paperless-gpt's auto-tagging backlog, which worked out to roughly one crash per request under concurrent load. Each crash kills the Ollama inference process and every in-flight request with it. paperless-gpt, Open WebUI, and anything else using Ollama saw their requests fail with `unexpected EOF`.
 
 Some of the paperless-gpt failures I first blamed on paperless-gpt itself were these crashes: the request died before the model returned anything. Single isolated requests usually went through, which is why the instability went unnoticed at first.
 
 The fix: switch Ollama to CPU-only mode and remove the `OLLAMA_IGPU_ENABLE=1` flag entirely.
 
-```yaml
-# Ansible role for Ollama
-env:
-  OLLAMA_HOST: "0.0.0.0:11434"
-  # OLLAMA_IGPU_ENABLE removed - CPU-only for stability
-  # HSA_OVERRIDE_GFX_VERSION removed - was never stable on gfx90c
+```ini
+# /etc/systemd/system/ollama.service.d/override.conf (written by the Ansible role)
+[Service]
+Environment="OLLAMA_HOST=0.0.0.0"
+# OLLAMA_IGPU_ENABLE removed - CPU-only for stability
+# HSA_OVERRIDE_GFX_VERSION removed - was never stable on gfx90c
 ```
 
-CPU inference is slower (qwen2.5:7b takes ~30 seconds per inference vs ~8 seconds on the iGPU), but it doesn't crash. For a homelab document pipeline, stability wins over speed. It is the same trade-off that decides what gets to auto-update on this cluster and what needs a human: a slow, boring path beats a fast, unstable one.
+CPU inference is slower (one real document took about 5.5 minutes end to end), but it doesn't crash: a stress test with six concurrent requests finished with zero crashes before the change rolled out. For a homelab document pipeline, stability wins over speed. It is the same trade-off that decides what gets to auto-update on this cluster and what needs a human: a slow, boring path beats a fast, unstable one.
 
 ## The Lesson: Two Failure Modes Stacked
 
@@ -110,7 +95,7 @@ The incident had two independent root causes that interacted to make debugging h
 
 On its own, (1) produces consistent garbage on every image document, a pattern that points straight at configuration. On its own, (2) looks like plain Ollama instability. Together, every paperless-gpt problem looked like an Ollama crash (intermittent, random) instead of a systematic configuration error (consistent, every image document).
 
-The debugging lesson: when a system fails in two different ways (sometimes fabricated content, sometimes connection refused), look for two separate root causes instead of assuming one explains both. The same discipline mattered when three merged GitOps fixes turned out to have three unrelated failure modes.
+The debugging lesson: when a system fails in two different ways (sometimes fabricated content, sometimes `unexpected EOF`), look for two separate root causes instead of assuming one explains both. The same discipline mattered when three merged GitOps fixes turned out to have three unrelated failure modes.
 
 ---
 

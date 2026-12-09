@@ -14,7 +14,7 @@ Kyverno's cleanup-controller had restarted 337 times in 16 days. Its leader-elec
 
 ## The Symptom
 
-Within minutes of the change syncing, the pod from the new ReplicaSet was in `CrashLoopBackOff`: it started, exited immediately, and Kubernetes kept restarting it.
+Within a minute of the change being applied, the pod from the new ReplicaSet was in `CrashLoopBackOff`: it started, exited immediately, and Kubernetes kept restarting it.
 
 ## The Investigation
 

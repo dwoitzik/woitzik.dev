@@ -15,6 +15,8 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 MikroTik oder Ubiquiti UniFi: Diese Netzwerk-Debatte stirbt in Homelab-Kreisen nie aus. Ich habe beides betrieben: einen <AffiliateLink href="/go/4w08b21">MikroTik RB5009</AffiliateLink> seit über zwei Jahren als meinen Hauptrouter, mit jeder Firewall-Regel und jedem VLAN in Terraform verwaltet, und Ubiquiti-UniFi-Hardware im Lab eines Freundes, bei dessen Einrichtung ich geholfen habe. Das hier ist eine praktische Gegenüberstellung dessen, was jede Plattform für ein Homelab mit Proxmox VE, k3s und Zero-Trust-Netzwerk leistet, kein Vergleich von Datenblättern.
 
+**Update (2026-12-09):** Den ursprünglichen UniFi Dream Router (UDR) führt Ubiquitis eigener Store als ausverkauft, Händler listen ihn als eingestellt. Nachfolger ist der Dream Router 7 (UDR7) mit Wi-Fi 7. Was hier zu UniFi Network, Bedienung, IDS/IPS und Terraform steht, gilt für beide; die Hardwaredaten in der Tabelle beziehen sich auf den UDR.
+
 > **🇬🇧 English:** Die englische Fassung dieses Artikels: [MikroTik vs Ubiquiti UniFi: Which Router for a Homelab? →](/blog/mikrotik-vs-ubiquiti-home-network-2026/).
 
 ## Kurzfassung: Das Urteil
@@ -47,7 +49,7 @@ MikroTik ist für Engineers, die ihren Netzwerk-Stack selbst in der Hand haben w
 
 Der **RB5009** ist eine Metallbox im Industrie-Look. Kein WLAN, keine Antennen, kein RGB. Er hat sieben Gigabit-Ethernet-Ports, einen 2,5-Gigabit-Port, einen 10G-SFP+-Schacht und einen USB-3.0-Port. CPU und Switch-Chip liegen am Gehäuse an, das als Kühlkörper dient: kein Lüfter, kein Geräusch. Er ist dafür gebaut, in einem Rack oder Regal zu stehen, ohne dass ihn jemand bemerkt. Mit 220 x 125 x 22 mm passt er auf einen Fachboden in einem 10-Zoll-Rack (meiner steht in einem [DIGITUS-10"-Rack\*](/go/4pGBkxb)).
 
-Der **UniFi Dream Router** (UDR) ist dafür gemacht, gesehen zu werden. Er ist ein weißes, zylindrisches Gerät mit eingebautem Wi-Fi-6-Access-Point und einem kleinen LED-Statusring. Er sieht aus, als gehöre er ins Wohnzimmer, nicht in den Serverschrank. Die Verarbeitung ist gut (solider Kunststoff, gut belüftet), aber er ist für Schreibtisch oder Regal gemacht, nicht fürs Rack. Die Bauform sagt „Consumer-Produkt“, der RB5009 sagt „Netzwerk-Equipment“.
+Der **UniFi Dream Router** (UDR) ist dafür gemacht, gesehen zu werden. Er ist ein weißes, zylindrisches Gerät mit eingebautem Wi-Fi-6-Access-Point und einem kleinen Statusdisplay. Er sieht aus, als gehöre er ins Wohnzimmer, nicht in den Serverschrank. Die Verarbeitung ist gut (solider Kunststoff, gut belüftet), aber er ist für Schreibtisch oder Regal gemacht, nicht fürs Rack. Die Bauform sagt „Consumer-Produkt“, der RB5009 sagt „Netzwerk-Equipment“.
 
 **Sieger: MikroTik RB5009** fürs Homelab. Das lüfterlose Design, die rackfreundliche Form und der 10G-SFP+-Port machen ihn zur besseren Infrastruktur-Komponente. Der UDR gewinnt beim Aussehen im Wohnzimmer, falls dir das wichtig ist.
 
@@ -87,6 +89,7 @@ Hier ist der echte Terraform-Code, der die letzte Drop-Regel in meiner Firewall 
 resource "routeros_ip_firewall_filter" "fwd_99_drop_all" {
   action  = "drop"
   chain   = "forward"
+  log     = false
   comment = "99: Global - Final Drop (Zero Trust Policy)"
 }
 ```
@@ -103,12 +106,13 @@ Der Haken: UniFis IDS/IPS ist eine Blackbox. Eigene Signaturen kannst du nicht s
 
 Beide Plattformen unterstützen WireGuard und OpenVPN. Die Unterschiede in der Umsetzung zählen.
 
-**MikroTik RB5009** betreibt WireGuard nativ in RouterOS 7, mit mehreren Peers, erlaubten Adressen pro Peer, Preshared Keys und Persistent Keepalive. Das deckt Site-to-Site und Fernzugriff ab. Ich habe WireGuard auf meinem RB5009 für den [Fernzugriff aufs Homelab](/blog/mikrotik-wireguard-vpn-terraform-deutsch/) betrieben, bis es im Mai 2026 durch [Headscale](/blog/headscale-oidc-k3s-authelia/) (englischer Artikel) ersetzt wurde. Der Terraform-Code sah so aus:
+**MikroTik RB5009** betreibt WireGuard nativ in RouterOS 7, mit mehreren Peers, erlaubten Adressen pro Peer, Preshared Keys und Persistent Keepalive. Das deckt Site-to-Site und Fernzugriff ab. Ich habe WireGuard auf meinem RB5009 für den [Fernzugriff aufs Homelab](/blog/mikrotik-wireguard-vpn-terraform-deutsch/) betrieben, bis es im Mai 2026 durch [Headscale](/blog/headscale-oidc-k3s-authelia/) (englischer Artikel) ersetzt wurde. Der Terraform-Code sah so aus (Werte aus den `locals` eingesetzt):
 
 ```hcl
-resource "routeros_interface_wireguard" "wg0" {
-  listen_port = 13231
-  name        = "wg0"
+resource "routeros_wireguard" "wg_vpn" {
+  name        = "wg-roadwarrior"
+  listen_port = 51820
+  comment     = "Remote Access VPN"
 }
 ```
 
@@ -126,7 +130,7 @@ Beide Plattformen unterstützen VLAN-Tagging, Trunk-Ports und Access-Ports. Der 
 
 **MikroTik** behandelt VLANs über Bridge VLAN Filtering auf einer einzigen Bridge. Alle physischen Ports gehören zu einer Bridge, und VLANs sind Einträge in der VLAN-Tabelle der Bridge. Auf dem RB5009 wird das an den Switch-Chip Marvell 88E6393X ausgelagert, getaggter Traffic zwischen Ports im selben VLAN wird also in Hardware mit voller Leitungsgeschwindigkeit geswitcht. Routing zwischen VLANs läuft weiterhin über die CPU.
 
-Der Terraform-Code für meine gesamte VLAN-Matrix (fünf VLANs, Trunk-Ports, Access-Ports, IP-Adressen und DHCP-Server) umfasst etwa 100 Zeilen HCL. Ein VLAN hinzuzufügen heißt, eine Map zu ändern und `terraform apply` auszuführen.
+Der Terraform-Code für meine gesamte VLAN-Matrix (fünf VLANs, Trunk-Ports, Access-Ports, IP-Adressen und DHCP-Server) umfasst gut 200 Zeilen HCL. Ein VLAN hinzuzufügen heißt, eine Map zu ändern und den Plan per PR-Kommentar anwenden zu lassen.
 
 **UniFi** behandelt VLANs als „Networks“ im Controller. Jedes VLAN ist ein eigenes Netzwerkobjekt mit eigenem Subnetz, DHCP-Bereich und eigenen Firewall-Regeln. Trunk-Ports werden pro Switch-Port in der Oberfläche konfiguriert. Jedes VLAN als eigenständiges Objekt zu behandeln ist intuitiv, bindet dich bei der Verwaltung aber an den Controller.
 
@@ -140,7 +144,7 @@ Egal, wofür du dich entscheidest: Prüf die VLAN-Matrix, bevor du irgendetwas k
 
 Hier zieht MikroTik für jedes Homelab davon, das als Infrastructure-as-Code läuft.
 
-Der **RouterOS-Terraform-Provider** (`terraform-routeros/routeros`) ist ausgereift, wird aktiv gepflegt und deckt fast jede RouterOS-Ressource ab: Interfaces, Bridges, VLANs, Firewall-Regeln, DHCP, DNS, WireGuard, Routing und mehr. Du kannst den gesamten Netzwerk-Stack in HCL beschreiben, in Git versionieren und Änderungen über eine CI-Pipeline anwenden. So betreibe ich mein Homelab: Jede MikroTik-Änderung läuft über einen PR, wird geprüft und von einem GitHub-Actions-Workflow angewendet, den ein Kommentar im PR auslöst (bis August 2026 hat Atlantis diese Aufgabe erledigt).
+Der **RouterOS-Terraform-Provider** (`terraform-routeros/routeros`) ist ausgereift und deckt fast jede RouterOS-Ressource ab: Interfaces, Bridges, VLANs, Firewall-Regeln, DHCP, DNS, WireGuard, Routing und mehr. Ein Vorbehalt, Stand Dezember 2026: Das letzte Release (v1.99.1) stammt vom März 2026, und im Issue-Tracker fragen Nutzer offen, ob das Projekt noch gepflegt wird. Du kannst den gesamten Netzwerk-Stack in HCL beschreiben, in Git versionieren und Änderungen über eine CI-Pipeline anwenden. So betreibe ich mein Homelab: Jede MikroTik-Änderung läuft über einen PR, wird geprüft und von einem GitHub-Actions-Workflow angewendet, den ein Kommentar im PR auslöst (bis August 2026 hat Atlantis diese Aufgabe erledigt).
 
 Auf der Ubiquiti-Seite gibt es keinen offiziellen Terraform-Provider. Der Community-Provider `paultyng/unifi` deckt zwar Networks, WLANs, Port-Profile und Firewall-Regeln ab, aber sein Repository wurde im April 2026 archiviert, und Community-Forks führen ihn ohne Garantie weiter, dass sie mit neuen UniFi-Network-Versionen Schritt halten. Jedes Controller-Update kann deine IaC kaputt machen, und alles, was der Provider nicht abbildet, musst du in der Oberfläche zusammenklicken.
 
@@ -206,11 +210,11 @@ MikroTiks Firewall ist konfigurierbarer, muss aber manuell gehärtet werden. Rou
 
 ### Kann ich MikroTik mit Terraform verwalten?
 
-Ja. Der `routeros`-Provider ist ausgereift, wird aktiv gepflegt, steht bei Version 1.x und unterstützt RouterOS 7. Er deckt Interfaces, Bridges, VLANs, Firewall-Regeln, DHCP, DNS, WireGuard, Routing und mehr ab. Ich verwalte meine gesamte RB5009-Konfiguration über Terraform: Jede Änderung läuft über Git, wird geprüft und von einem GitHub-Actions-Workflow angewendet, den ein PR-Kommentar auslöst. Ein Praxisbeispiel zeigt der [Artikel zu VLAN Filtering mit Terraform](/blog/mikrotik-vlan-filtering-terraform-proxmox/) (englischer Artikel).
+Ja. Der `routeros`-Provider ist ausgereift, steht bei Version 1.x und unterstützt RouterOS 7. Seit März 2026 (v1.99.1) ist allerdings kein neues Release erschienen. Er deckt Interfaces, Bridges, VLANs, Firewall-Regeln, DHCP, DNS, WireGuard, Routing und mehr ab. Ich verwalte meine gesamte RB5009-Konfiguration über Terraform: Jede Änderung läuft über Git, wird geprüft und von einem GitHub-Actions-Workflow angewendet, den ein PR-Kommentar auslöst. Ein Praxisbeispiel zeigt der [Artikel zu VLAN Filtering mit Terraform](/blog/mikrotik-vlan-filtering-terraform-proxmox/) (englischer Artikel).
 
 ### Welcher MikroTik-Router ist am besten fürs Homelab?
 
-Der RB5009 ist der ideale Mittelweg. Er hat sieben Gigabit-Ports plus einen 2,5G-Port (genug für die meisten Homelabs), einen 10G-SFP+-Uplink, einen Switch-Chip, der VLAN Filtering übernimmt, und RouterOS 7 mit vollem Funktionsumfang. Der hEX S (70 €) ist die Budget-Option, hat aber nur einen 1G-SFP-Port und eine deutlich schwächere CPU und einen schwächeren Switch-Chip. Der CCR2004 (ab 300 €) ist für zu Hause überdimensioniert, außer du brauchst 10 Gbit/s Routing-Durchsatz.
+Der RB5009 ist der ideale Mittelweg. Er hat sieben Gigabit-Ports plus einen 2,5G-Port (genug für die meisten Homelabs), einen 10G-SFP+-Uplink, einen Switch-Chip, der VLAN Filtering übernimmt, und RouterOS 7 mit vollem Funktionsumfang. Der hEX S (rund 70 €) ist die Budget-Option, hat aber nur fünf Gigabit-Ports, einen SFP-Port (2,5G beim aktuellen Modell von 2025) und eine deutlich schwächere Dual-Core-CPU. Der CCR2004 (ab rund 380 €) ist für zu Hause überdimensioniert, außer du brauchst 10 Gbit/s Routing-Durchsatz.
 
 ## Fazit
 

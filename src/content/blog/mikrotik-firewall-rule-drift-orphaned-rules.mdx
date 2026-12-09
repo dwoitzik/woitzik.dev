@@ -74,19 +74,19 @@ grep -c 'resource "routeros_ip_firewall_filter"' terraform/stacks/network/firewa
 55 rules existed on the router with no corresponding Terraform resource. I diffed the live rules against the 22 known-good ones by exact field match (action, chain, src/dst address, port, protocol; not comment text, since comments had drifted across generations too). That split the 55 into two groups:
 
 - **36 rules** were exact or near-exact duplicates of a currently tracked rule: stale leftover generations of the same intent.
-- **19 rules** were legitimate, distinct, and still in use: VPN access tiers, Atlantis/MikroDash API access, WireGuard, a Minecraft server port-forward, OIDC redirect routes. I had created them manually at some point and never added them to Terraform. That's not drift in the dangerous sense, just infrastructure that never made it under IaC.
+- **19 rules** were distinct rules with no Terraform counterpart: VPN access tiers, Atlantis/MikroDash API access, WireGuard, a Minecraft server port-forward, a monitoring scrape rule, OIDC redirect routes. I had created them manually at some point and never added them to Terraform. That's not drift in the dangerous sense, just infrastructure that never made it under IaC. (Three of them, the WireGuard rules, turned out to be dead; see below.)
 
 ## Deleting Firewall Rules Without Locking Yourself Out
 
-The router is the highest-blast-radius device in the network. If the rule you delete by mistake is the one allowing SSH, there's no getting back in remotely to fix it. Before deleting anything, I staged a full per-rule restore behind a RouterOS scheduler entry, a dead man's switch:
+The router is the highest-blast-radius device in the network. If the rule you delete by mistake is the one allowing SSH, there's no getting back in remotely to fix it. Before deleting anything, I staged a full per-rule restore behind a one-shot RouterOS scheduler entry, a dead man's switch. In outline (the start time is a placeholder):
 
 ```
 /system scheduler add name="restore-firewall-failsafe" \
-  start-time=startup interval=5m \
+  start-time=<a few minutes from now> \
   on-event="/system script run restore-firewall-rules"
 ```
 
-The restore script re-creates every rule about to be deleted. Once enabled, the scheduler runs it every five minutes (and at boot, via `start-time=startup`) until I remove the entry. The procedure:
+The restore script re-creates every rule about to be deleted. Without an `interval`, the scheduler fires once at its start time, unless I remove the entry first. The procedure:
 
 1. Stage the restore script and the scheduler entry, disabled (`disabled=yes`).
 2. Enable the scheduler.
@@ -94,11 +94,11 @@ The restore script re-creates every rule about to be deleted. Once enabled, the 
 4. Immediately verify DNS, SSH, and WAN connectivity from a separate, already-open session.
 5. Only if everything checks out: disable and remove the scheduler entry.
 
-If step 4 had failed, the scheduler would have restored the deleted rules within five minutes without needing any further access to the router. The pattern fits any change where the failure mode is "I can no longer reach the device to fix my mistake": stage the rollback on a timer, and cancel the timer only after confirming success through a separate channel.
+If step 4 had failed, the scheduler would have restored the deleted rules on its own when the timer ran out, without needing any further access to the router. The pattern fits any change where the failure mode is "I can no longer reach the device to fix my mistake": stage the rollback on a timer, and cancel the timer only after confirming success through a separate channel.
 
 ## What's Left
 
-41 rules remain: the 22 Terraform-managed ones plus the 19 legitimate manual rules, now tracked as a known gap in `docs/OPERATIONS.md` instead of invisible clutter. Bringing those 19 under Terraform with `import` blocks is the obvious next step, but it isn't urgent: they work, they're intentional, and they're documented. The 36 that mattered, because they were undermining a security control, are gone.
+41 rules remained after the cleanup: the 22 Terraform-managed ones plus the 19 manual rules. I brought those under Terraform the same day. 16 of them went into a new `firewall_extra.tf` through native `import` blocks, together with one IPv6 rule that turned up while checking the IPv6 chain. The other three were WireGuard rules left over from the VPN that Headscale had replaced: no WireGuard interface or peer existed anymore and the rules carried zero traffic, so I deleted them behind the same dead man's switch. The 36 that mattered, because they were undermining a security control, are gone.
 
 ## The General Lesson
 

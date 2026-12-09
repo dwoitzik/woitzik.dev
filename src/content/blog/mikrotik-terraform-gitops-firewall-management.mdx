@@ -13,7 +13,7 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 My <AffiliateLink href="/go/4w08b21">MikroTik RB5009</AffiliateLink> has no manual RouterOS configuration. Firewall rules, VLAN interfaces, DHCP static leases and NAT port-forwards all live in Terraform, get reviewed in Atlantis pull requests, and are applied through the same GitOps workflow that manages the Kubernetes cluster.
 
-> **Update (November 2026):** Atlantis's webhook server no longer drives this flow. Since ADR-021, GitHub Actions workflows on a self-hosted runner pick up the same `atlantis plan` and `atlantis apply` PR comments, and the apply job waits for manual approval on a protected `terraform-apply` GitHub Environment. The review-then-apply gate described below is unchanged; only the executor moved.
+> **Update (November 2026):** Atlantis's webhook server no longer drives this flow. Since ADR-021, GitHub Actions workflows on a self-hosted runner pick up the same `atlantis plan` and `atlantis apply` PR comments, and the apply job waits for manual approval on a protected `terraform-apply` GitHub Environment. The Atlantis server itself was retired on 2026-11-05, and `atlantis.yaml` went with it. The review-then-apply gate described below is unchanged; only the executor moved.
 
 This is the delivery pipeline underneath [the zero-trust default-deny firewall policy](/blog/mikrotik-zero-trust-firewall-terraform/) and [the VLAN matrix](/blog/mikrotik-vlan-filtering-terraform-proxmox/). Those articles cover the rules; this one covers the plumbing: the `locals` block that drives the VLAN matrix, the `place_before` pattern for deterministic firewall ordering, the Atlantis flow, and how the router's LED schedule ended up in Terraform.
 
@@ -21,27 +21,31 @@ This is the delivery pipeline underneath [the zero-trust default-deny firewall p
 
 ## The Provider Setup
 
-The `routeros` provider (v1.80+) connects to the MikroTik via the REST API:
+The `routeros` provider (pinned to 1.99.1) connects to the MikroTik via the REST API:
 
 ```hcl
 # terraform/stacks/network/providers.tf
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.5.0"
   required_providers {
     routeros = {
       source  = "terraform-routeros/routeros"
-      version = "~> 1.80"
+      version = "1.99.1"
     }
   }
   backend "s3" {
     bucket = "terraform-state"
     key    = "network/terraform.tfstate"
+    region = "homelab"
     endpoints = {
       s3 = "https://s3.woitzik.dev"
     }
     skip_credentials_validation = true
     skip_metadata_api_check     = true
+    skip_region_validation      = true
     skip_requesting_account_id  = true
+    skip_s3_checksum            = true
+    use_path_style              = true
   }
 }
 ```
@@ -84,41 +88,48 @@ Firewall rules are not generated from this map; they are written out one by one,
 RouterOS evaluates firewall rules top to bottom and stops at the first match. Terraform controls rule position via `place_before` references:
 
 ```hcl
-# terraform/stacks/network/firewall_deterministic.tf
+# terraform/stacks/network/firewall_deterministic.tf (excerpt)
 
-# Final drop rule - must be last in the forward chain
+# Final drop rule: no place_before, it is the last rule in the forward chain
 resource "routeros_ip_firewall_filter" "fwd_99_drop_all" {
-  action       = "drop"
-  chain        = "forward"
-  place_before = null  # explicit: this is the last rule
-  comment      = "99: Global - Final Drop (Zero Trust Policy)"
+  action  = "drop"
+  chain   = "forward"
+  log     = false
+  comment = "99: Global - Final Drop (Zero Trust Policy)"
 }
 
-# Anti-spoofing - must come before any accept rules
-resource "routeros_ip_firewall_filter" "fwd_00b_anti_spoof" {
+# Anti-spoofing: block internal source IPs arriving from WAN on forward chain
+resource "routeros_ip_firewall_filter" "fwd_00b_antispoofing" {
   action       = "drop"
   chain        = "forward"
   src_address  = "10.0.0.0/8"
-  in_interface_list = "WAN"
-  place_before = routeros_ip_firewall_filter.fwd_01_established.id
-  comment      = "00b: Anti-Spoof - Drop internal src from WAN"
+  in_interface = "ether1"
+  place_before = routeros_ip_firewall_filter.fwd_00_fasttrack.id
+  comment      = "00b: Anti-spoofing - drop RFC1918 src from WAN"
+
+  lifecycle {
+    ignore_changes = [place_before]
+  }
 }
 
-# Established/related - allows return traffic
 resource "routeros_ip_firewall_filter" "fwd_01_established" {
-  action       = "accept"
-  chain        = "forward"
-  connection_state = "established,related"
-  place_before = routeros_ip_firewall_filter.fwd_99_drop_all.id
-  comment      = "01: Allow Established/Related"
+  action           = "accept"
+  chain            = "forward"
+  connection_state = "established,related,untracked"
+  place_before     = routeros_ip_firewall_filter.fwd_02_drop_invalid.id
+  comment          = "01: Global - Allow established/related"
+
+  lifecycle {
+    ignore_changes = [place_before]
+  }
 }
 ```
 
-Each `place_before` reference does two things: it tells the provider where to insert the rule, and it makes Terraform create the referenced rule first. Rule 00b lands before rule 01, which lands before rule 99, and the position on the router matches the intended evaluation order.
+Each `place_before` reference does two things: it tells the provider where to insert the rule, and it makes Terraform create the referenced rule first. Rule 00b lands before the FastTrack rule, rule 01 before the invalid-drop rule 02, and so on down the chain to rule 99, so the position on the router matches the intended evaluation order.
 
 Without `place_before`, each new rule is appended to the end of the chain in whatever order Terraform happens to create it, and resources without dependencies are created in parallel. A narrow rule meant to be evaluated first could end up below a broader one that matches the same traffic.
 
-`firewall_deterministic.tf` holds 28 rules with explicit ordering. `firewall_extra.tf` adds 17 more for VPN access tiers, monitoring and application-specific port-forwards, all with `place_before` references.
+`firewall_deterministic.tf` holds 23 filter rules, 21 of them placed with `place_before`. `firewall_extra.tf` adds 11 more (monitoring scrapes, management access, game-server access to the DMZ), all with `place_before` references.
 
 ## The Atlantis Flow
 
@@ -145,16 +156,17 @@ projects:
       enabled: true
 ```
 
-The plan output shows exactly what will change:
+The plan output shows exactly what will change. Opening the monitoring rule to a second port, for example, would show up like this:
 
 ```hcl
-# routeros_ip_firewall_filter.fwd_04a_monitoring will be updated in-place
-~ resource "routeros_ip_firewall_filter" "fwd_04a_monitoring" {
+# routeros_ip_firewall_filter.fwd_04a_srv_monitoring will be updated in-place
+~ resource "routeros_ip_firewall_filter" "fwd_04a_srv_monitoring" {
       action      = "accept"
       chain       = "forward"
   ~   dst_port    = "9100" -> "9100,9090"
       src_address = "10.0.20.0/24"
-      comment     = "04a: SRV - Prometheus scrape to MGMT"
+      dst_address = "10.0.10.0/24"
+      comment     = "04a: SRV - Prometheus scrape to MGMT node_exporter (port 9100)"
   }
 ```
 
@@ -173,8 +185,6 @@ Every rule change is visible in the PR before it touches the live router.
 
 **Not in Terraform:**
 - RouterOS user management (done once, rarely changes)
-- Certificate renewals (handled by the router's own scheduler)
-- Custom scripts for monitoring (run via SNMP, not Terraform)
 
 The rule of thumb: anything that affects traffic flow or network behavior is in Terraform. One-time setup and the router's own maintenance stay in RouterOS.
 

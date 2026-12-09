@@ -17,21 +17,21 @@ Datenblätter und Werbung reden über Kerne und GHz. Im Betrieb entscheidet etwa
 
 ## RAM: der Engpass, an dem kleine Setups zuerst scheitern
 
-Typische Selbstständigen-Setups (Dokumentenverwaltung, Nextcloud, ein kleines CRM, Monitoring) stoßen **nicht** zuerst an die CPU-Grenze, sondern an den **Arbeitsspeicher**. Bei mir lief ein k3s-Cluster auf einem Node mit 4 GiB RAM bei 99 % Speicherauslastung, während die CPU noch unter 10 % lag. Der API-Server des Clusters (mit etcd dahinter) kam auf p99-Latenzen von über 8 Sekunden. Das war kein CPU-Problem, sondern ein Speicherproblem.
+Typische Selbstständigen-Setups (Dokumentenverwaltung, Nextcloud, ein kleines CRM, Monitoring) stoßen **nicht** zuerst an die CPU-Grenze, sondern an den **Arbeitsspeicher**. Bei mir drückte Proxmox den Control-Plane-Node meines k3s-Clusters per Ballooning auf 4 GiB RAM herunter. Der Node lief danach bei 115 % Speicherauslastung, der metrics-server startete 20-mal neu. Bei einem späteren Vorfall mit Speicherdruck auf einem Worker kam der API-Server auf eine p99-Latenz von 8,5 Sekunden. Beides waren keine CPU-Probleme, sondern Speicherprobleme.
 
 **Faustregel für Selbstständige:**
 - 4 bis 5 Dienste (Nextcloud, Paperless, Suche, ein Dashboard): **8 GiB** reichen knapp.
 - 10+ Dienste oder Virtualisierung (Proxmox mit VMs und Containern): **16 GiB** als Einstieg, 32 GiB als Komfortzone.
 - Lokale LLMs im Homelab-Maßstab oder Medien-Transcoding im Dauerbetrieb: **ab 32 GiB**.
 
-Warum so viel? Allein Prometheus aus dem kube-prometheus-stack (also nur das Monitoring) belegt bei mir **1,1 GiB**, und das auf einem Node mit knappem RAM. Immich und weitere Homelab-Apps kommen zusammen auf weitere 1,3 GiB. Das ist kein Overengineering, sondern die Grundlast eines aktuellen Container-Stacks.
+Warum so viel? Allein Prometheus aus dem kube-prometheus-stack (also nur das Monitoring) belegt bei mir rund **1 GiB**. Immich mit Server, Machine Learning und Datenbank kommt auf gut 2 GiB. Das ist kein Overengineering, sondern die Grundlast eines aktuellen Container-Stacks.
 
 ## CPU: für Dauerlast kaufen, nicht für Spitzenwerte
 
 Testberichte messen Spitzenleistung, etwa in Spielen oder kurzen Benchmarks. Ein Server für dein Business läuft dagegen unter Dauerlast. Ein Intel N100 ist günstig und sparsam (6 W TDP), hat mit 4 Kernen und 4 Threads aber deutlich weniger Multi-Core-Leistung als ein Desktop- oder größerer Mobilprozessor. Wenn Backups, nächtliches Transcoding und Crawler gleichzeitig laufen, merkst du das. Entscheidend sind nicht mehr GHz, sondern genug Kerne für die Lastspitzen deiner Jobs:
 
 - Tägliche Backups (rclone/restic) plus Monitoring: meist 2 Kerne ausgelastet, der Rest wartet.
-- Wöchentliches Voll-Transcoding (Medienserver): 4 bis 6 Kerne unter Volllast, etwa 15 Minuten.
+- Wöchentliches Voll-Transcoding (Medienserver): 4 bis 6 Kerne unter Volllast.
 - Ein LLM-Inference-Worker (optional): 8+ Kerne unter Dauerlast.
 
 Meine Empfehlung für 2026: ein **6-Kern-Prozessor mit integrierter Grafik** und 16 bis 32 GiB RAM. Die iGPU wird beim Kauf gern unterschätzt. Intel Quick Sync (Iris Xe/Arc) und die Video-Engines aktueller AMD-iGPUs transkodieren 4K in Hardware, ohne separate Grafikkarte. Ohne Hardware-Transcoding erledigt die CPU diese Arbeit, und genau das frisst die Leistung, die deine anderen Dienste brauchen.
@@ -53,10 +53,10 @@ Aktuelle Preise für Hardware und Cloud-VMs schwanken stark; rechne mit den Ange
 
 ## Drei Nachrüstungen, die Geld sparen
 
-1. **RAM erweitern statt neuen Server kaufen:** Wenn dein Server dauerhaft bei 80 % RAM-Auslastung hängt, ist mehr Speicher der kleinste Eingriff. Bei mir war ein Node mit 4 GiB die Ursache aller Ausfälle, und die Erweiterung auf 8 GiB hat sie beseitigt. Prüf zuerst den Arbeitsspeicher, nicht die CPU.
+1. **RAM erweitern statt neuen Server kaufen:** Wenn dein Server dauerhaft bei 80 % RAM-Auslastung hängt, ist mehr Speicher der kleinste Eingriff. Bei mir war ein Node, der auf 4 GiB heruntergedrückt wurde, die Ursache einer ganzen OOM-Serie, und ein Minimum von 8 GiB hat sie beendet. Prüf zuerst den Arbeitsspeicher, nicht die CPU.
 2. **NVMe statt SATA-SSD als Systemlaufwerk:** Bei Kubernetes- und Docker-I/O ist der Unterschied spürbar, auch lokale Backups und Restores laufen schneller.
 3. **Proxmox statt reinem Docker-Host:** Ab etwa drei Diensten wird ein einzelner Docker-Host mit gemischten Abhängigkeiten schwer zu warten. Proxmox (LXC und VMs) bringt Snapshots, Migration und Klone mit. Damit testest du ein Update mit Rückweg, statt dich vor dem Test zu fürchten.
 
 ## Fazit
 
-Für Selbstständige ist 2026 die Kombination aus **6 Kernen, 16 bis 32 GiB RAM, iGPU und NVMe** der sinnvolle Bereich, unabhängig davon, wie viel Budget du am Ende ausgibst. **RAM ist der Engpass, der dir den Stack tatsächlich lahmlegt.** Mehr CPU hilft nicht, wenn der Node bei 99 % Speicher steht und der API-Server 8 Sekunden p99 braucht. Kauf nach dieser Rechnung, nicht nach GHz. Und wenn auf dem Server Dienste für Kunden laufen, lies vorher, [wann NIS2 für Homelab und gehostete Dienste gilt](/blog/nis2-homelab-gehostete-dienste/).
+Für Selbstständige ist 2026 die Kombination aus **6 Kernen, 16 bis 32 GiB RAM, iGPU und NVMe** der sinnvolle Bereich, unabhängig davon, wie viel Budget du am Ende ausgibst. **RAM ist der Engpass, der dir den Stack tatsächlich lahmlegt.** Mehr CPU hilft nicht, wenn der Node keinen freien Speicher mehr hat und der API-Server 8 Sekunden p99 braucht. Kauf nach dieser Rechnung, nicht nach GHz. Und wenn auf dem Server Dienste für Kunden laufen, lies vorher, [wann NIS2 für Homelab und gehostete Dienste gilt](/blog/nis2-homelab-gehostete-dienste/).

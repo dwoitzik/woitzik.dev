@@ -185,7 +185,7 @@ The fix is to stop the MikroTik from advertising itself as a default router on e
 /ipv6/nd add interface=ether1 ra-lifetime=none
 ```
 
-I first applied the fix by hand and documented it in the Terraform configuration as a comment, believing the provider had no resource for it:
+RA on ether1 was first switched off by hand, and the Terraform configuration only got a comment about it, because I believed the provider had no resource for it:
 
 ```hcl
 # RouterOS 7 enables RA advertisement on ALL interfaces by default, including
@@ -193,11 +193,11 @@ I first applied the fix by hand and documented it in the Terraform configuration
 # on the FritzBox LAN. FritzBox WiFi clients then use MikroTik as their IPv6
 # gateway, but the FORWARD chain only allows fd00::/8 sources → GUA clients
 # are dropped → IPv6 broken on FritzBox WiFi.
-# RA on ether1 is disabled in RouterOS (manual step).
+# RA on ether1 is disabled in RouterOS: /ipv6/nd set [find interface=ether1] advertise=no
 # routeros_ipv6_nd is not exposed in terraform-routeros/routeros ≤ 1.99.1 (latest as of 2026-06).
 ```
 
-That belief was wrong. The provider does manage `/ipv6/nd`, under the name `routeros_ipv6_neighbor_discovery` (present in 1.99.1), so the fix belongs in code. As of this writing the repo still carries only the comment above; this is the resource that replaces it (`none` is RouterOS's keyword for a lifetime of 0):
+That comment is wrong twice. The command in it does not work as written, since `advertise` is not an `/ipv6/nd` property (see above). And the provider does manage `/ipv6/nd`, under the name `routeros_ipv6_neighbor_discovery` (present in 1.99.1), so the fix belongs in code. As of this writing the repo still carries only the comment above; this is the resource that replaces it (`none` is RouterOS's keyword for a lifetime of 0):
 
 ```hcl
 resource "routeros_ipv6_neighbor_discovery" "ether1_no_ra" {

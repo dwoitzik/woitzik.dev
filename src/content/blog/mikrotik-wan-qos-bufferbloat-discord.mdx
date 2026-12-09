@@ -61,7 +61,7 @@ Three details matter.
 
 **2. `queue = "pcq-upload-default/pcq-download-default"`: fairness between hosts.** PCQ splits traffic into sub-queues and serves them in turn. The default PCQ types classify by address (`pcq-upload-default` by source address, `pcq-download-default` by destination address), so the fairness is per host rather than per 5-tuple flow. For this problem that is enough: the Cloudflare tunnel's bulk upload and the machine running Discord come from different LAN addresses, so each gets its own sub-queue instead of the bulk stream monopolizing the link.
 
-**3. `target = ["10.0.0.0/16"]`: all VLANs in one queue.** Deliberately not split per VLAN yet. The goal is fixing the shared WAN bottleneck, not per-VLAN prioritization. All five VLANs (10.0.10.0/24 through 10.0.100.0/24) share this WAN link.
+**3. `target = ["10.0.0.0/16"]`: all VLANs in one queue.** Deliberately not split per VLAN yet. The goal is fixing the shared WAN bottleneck, not per-VLAN prioritization. All five VLANs (10.0.10.0/24 through 10.0.100.0/24) share this WAN link. What I missed: a Simple Queue `target` with no destination also matches traffic between those VLANs, so this queue would have capped inter-VLAN traffic that never touches the WAN as well. The November queue tree on `ether1` does not have that problem.
 
 ## Correction: FastTrack Bypasses Simple Queues Too
 

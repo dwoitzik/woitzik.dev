@@ -18,7 +18,7 @@ It started with Paperless-ngx crashing.
 
 It ended with my control-plane node sitting at a load average of 90, CoreDNS generating 1.2 million DNS queries per day, and worker nodes reporting 3.8 GiB of allocatable memory instead of the 16 GiB they actually had.
 
-The root cause of all of it: a single 1 GiB memory limit set three months earlier without much thought.
+The root cause of all of it: a single 1 GiB memory limit set two days earlier, mostly to satisfy a Kyverno policy that checks every container for resource limits.
 
 This is the full post-mortem: the actual sequence of failures and how I traced each one back to its cause, not the sanitized version where everything was obvious in hindsight.
 
@@ -43,8 +43,8 @@ The deployment had this:
 ```yaml
 resources:
   requests:
-    memory: 512Mi
-    cpu: 250m
+    memory: 256Mi
+    cpu: 100m
   limits:
     memory: 1Gi
     cpu: 500m
@@ -57,8 +57,8 @@ The fix was to raise the limits and reduce concurrency to stay under the new cei
 ```yaml
 resources:
   requests:
-    memory: 1Gi
-    cpu: 500m
+    memory: 512Mi
+    cpu: 200m
   limits:
     memory: 3Gi
     cpu: 2000m
@@ -123,9 +123,9 @@ data:
 '
 ```
 
-Raising the cache TTL from 30 to 300 seconds reduced the upstream query volume by roughly 10x.
+Raising the cache TTL from 30 to 300 seconds was meant to cut the upstream query volume by roughly 10x; that was the expectation in the fix commit, not a number I measured afterwards.
 
-Two caveats with this patch. It replaces the whole Corefile, so it drops the `hosts /etc/coredns/NodeHosts` block and the `import /etc/coredns/custom/*.override` line that the k3s default includes; keep them if you rely on node hostname resolution or `coredns-custom` overrides. And k3s rewrites its packaged manifests on every server start, so a hand-patched `coredns` ConfigMap can be reverted on the next restart. Check it after a restart, or disable the packaged CoreDNS (`--disable coredns`) and manage your own. I also updated AdGuard Home (via Ansible) to enable optimistic caching and increase its cache size:
+Two caveats with this patch. It replaces the whole Corefile, so it drops the `hosts /etc/coredns/NodeHosts` block and the `import /etc/coredns/custom/*.override` line that the k3s default includes; keep them if you rely on node hostname resolution or `coredns-custom` overrides. And k3s rewrites its packaged manifests on every server start, so a hand-patched `coredns` ConfigMap can be reverted on the next restart. Check it after a restart, or disable the packaged CoreDNS (`--disable coredns`) and manage your own. I also updated AdGuard Home (via Ansible) to enable optimistic caching and double its cache size from 32 MiB:
 
 ```yaml
 # ansible/roles/adguard/templates/AdGuardHome.yaml.j2
@@ -134,7 +134,7 @@ dns:
   cache_optimistic: true
 ```
 
-`cache_optimistic: true` means AdGuard returns the cached (possibly stale) answer immediately while refreshing in the background, which removes the latency spike on cache expiry. Combined, these two changes brought the daily query count down to ~120k.
+`cache_optimistic: true` means AdGuard returns the cached (possibly stale) answer immediately while refreshing in the background, which removes the latency spike on cache expiry.
 
 A separate cause of slow external lookups in the same cluster was a `home.lan` search domain that Proxmox cloud-init wrote into every k3s VM; that one is covered in [the Proxmox cloud-init DNS search domain drift](/blog/proxmox-cloudinit-dns-search-domain-drift/).
 
@@ -228,7 +228,9 @@ None of these are exotic; they're standard practice in production clusters. Home
 | 1.2M DNS queries/day  | CoreDNS TTL 30s + OOM-induced restart churn           | CoreDNS cache → 300s, AdGuard optimistic + 64 MiB |
 | 3.8 GiB allocatable   | Proxmox balloon min 4096 MB, kubelet reads at startup | `floating = 8192` in Terraform                    |
 
-The cluster has been stable since. Paperless processes the same document batches without issue. CoreDNS query volume is down 90%. And kubelet now correctly reports 16 GiB on both workers.
+After the fixes, kubelet reported the full 16 GiB on both workers again.
+
+**Update (2026-12-09):** two of these fixes did not hold. The `NoSchedule` taint on `vm-srv-k3s-11` was gone by September 2026, with no record of why, and the server node runs app pods again. The hand-patched CoreDNS ConfigMap is back at the k3s default `cache 30`, as the caveat above warns. The workers have since been resized to 8 GiB each, and kubelet reports that capacity correctly.
 
 ---
 

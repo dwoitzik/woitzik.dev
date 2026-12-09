@@ -26,23 +26,23 @@ Everything lives in a compact 10-inch rack: not the 19-inch server racks you see
 
 **Power Delivery:** Everything is powered by a [DIGITUS 4-Way 10-Inch PDU\*](/go/3RiBttM) mounted at the very bottom. It fits the 10" profile and keeps cable clutter down.
 
-Knowing the idle draw of the entire rack (47W) versus under load (120W) tells you exactly how much UPS capacity you need and whether a given mini PC upgrade is worth the thermal cost.
+Knowing the idle draw of the entire rack versus its draw under load tells you how much UPS capacity you need and whether a given mini PC upgrade is worth the thermal cost.
 
 ## Compute
 
 ### Primary Proxmox Host
 
-This is the workhorse of the entire lab. Everything from the [local AI stack running Ollama](/blog/deploying-gemma-proxmox-iac/) to the bulk of my k3s worker nodes lives here.
+This is the workhorse of the entire lab. Everything from the [local AI stack running Ollama](/blog/deploying-gemma-proxmox-iac/) to every node of my k3s cluster lives here.
 
 I run an older BMAX B5A Pro (Ryzen 7 5825U), but if you are buying one today, the upgraded [BMAX Ryzen 7 8745HS Mini PC\*](/go/4bv3yF1) is the direct successor with a much faster Radeon 780M GPU and DDR5 support. If you are comparing other boxes for the same role, the [best mini PC for homelab comparison](/blog/best-mini-pc-homelab-2026/) covers four current models by spec, idle power and NIC.
 
 **The Memory Upgrade:** Out of the box, these mini PCs usually ship with modest RAM. I upgraded my node to 64GB using a [Crucial 64GB DDR4 SODIMM Kit\*](/go/3QZejZn) (or the [Crucial 64GB DDR5 SODIMM Kit\*](/go/4aUt06I) if you go with the newer DDR5-based BMAX model). I chose Crucial because mini-PC platforms can be picky about memory compatibility, and this box runs 24/7. The 64GB isn't a luxury. It's the minimum for running a k3s control plane, several worker workloads and local LLM inference at the same time without resource contention. The OOM cascade I wrote about in [How a 1 GiB Memory Limit Took Down My Entire k3s Cluster](/blog/k3s-cascading-failure-oomkill-dns-storm/) was partly caused by underestimating how quickly memory fills when Proxmox balloons down and kubelet reads the wrong capacity.
 
-**Backup Storage:** For local backups and raw file storage, I have a [Seagate Portable 2TB External HDD\*](/go/4vxwLpY) connected directly via USB. It's the backup target the [disaster recovery runbook](/blog/backup-restore-test-never-verified-network-conflict/) references, deliberately kept independent of the cluster, because a backup that depends on the thing you're backing up *away from* fails together with it. If you would rather keep backups off the hypervisor host entirely, a NAS is the simpler route; the [best NAS for home backup and homelab use](/blog/best-nas-home-backup-2026/) compares five 2-bay and 4-bay units.
+**Backup Storage:** For local backups and raw file storage, a 2TB Seagate Expansion HDD hangs directly off the host on USB 3.0 (the [Seagate Portable 2TB External HDD\*](/go/4vxwLpY) is its current sibling). It's the backup target the [disaster recovery runbook](/blog/backup-restore-test-never-verified-network-conflict/) references, deliberately kept independent of the cluster, because a backup that depends on the thing you're backing up *away from* fails together with it. If you would rather keep backups off the hypervisor host entirely, a NAS is the simpler route; the [best NAS for home backup and homelab use](/blog/best-nas-home-backup-2026/) compares five 2-bay and 4-bay units.
 
 ### Edge Nodes
 
-For redundant, low-power edge compute (Keepalived nodes, lightweight k3s agents and local DNS), I run a Raspberry Pi cluster.
+For redundant, low-power edge services (Keepalived and local DNS), I run a pair of Raspberry Pis. They are deliberately not part of the k3s cluster, because SD cards cannot take a Kubernetes datastore's write load.
 
 I originally started with the [db-tronic Raspberry Pi 4 (8GB) Starter Set\*](/go/4wNS0oI). It came as a complete kit with case, power supply and SD card, which saves ordering components separately.
 
@@ -62,7 +62,7 @@ The networking layer is where most of the engineering happens. It's the physical
 
 I picked the RB5009 over MikroTik's cheaper hEX or hAP models for CPU headroom. VLAN switching itself is not the difference: MikroTik's [switch chip documentation](https://help.mikrotik.com/docs/spaces/ROS/pages/15302988/Switch+Chip+Features) lists hardware-offloaded bridge VLAN filtering for the hEX's MT7621 switch chip since RouterOS 7.1. What the switch chip does not handle is traffic that crosses a VLAN boundary. Inter-VLAN routing and every firewall rule run on the router's CPU, and with a default-deny firewall between five VLANs, that is a lot of traffic. The RB5009's quad-core 1.4 GHz ARM64 CPU has far more room for it than the hEX's dual-core 880 MHz MT7621A.
 
-Here's the actual Terraform code that configures the VLAN matrix, the same code that generates every firewall rule, bridge entry, and IP address in the network:
+Here's the actual Terraform code that configures the VLAN matrix, the same code that generates the VLAN interfaces, bridge entries and IP addresses in the network:
 
 ```hcl
 locals {
@@ -82,7 +82,7 @@ locals {
 }
 ```
 
-This `locals` block is the single source of truth. Add a VLAN here, and Terraform generates the interfaces, DHCP servers, bridge matrix entries and firewall rules. Moving a Raspberry Pi between VLANs means changing one number. The full setup is in the [MikroTik VLAN Filtering article](/blog/mikrotik-vlan-filtering-terraform-proxmox/).
+This `locals` block is the single source of truth. Add a VLAN here, and Terraform generates the interfaces, IP addresses, DHCP servers, bridge matrix entries and the firewall address list of internal networks. The firewall rules themselves are written out explicitly in their own files, so a new VLAN gets no access until a rule says so. Moving a Raspberry Pi between VLANs means changing one number. The full setup is in the [MikroTik VLAN Filtering article](/blog/mikrotik-vlan-filtering-terraform-proxmox/).
 
 The same default-deny posture carries over to Azure, where it's expressed through NSGs, Azure Firewall and Private Link. The building blocks differ, but the thinking in RouterOS rule chains transfers directly.
 
@@ -111,13 +111,11 @@ A homelab is never finished, and maintaining it takes the right tools. Here's th
 
 ## What I'd Change If Starting Over
 
-Three things, in reverse order of importance:
+Two things:
 
-**1. Buy the RB5009 first, not second.** I started with a cheaper MikroTik hEX and outgrew it. Once several VLANs talk to each other through the firewall, routing and filtering load the CPU, not the switch chip, and the hEX's small dual-core CPU is the limit. The RB5009's CPU headroom is a requirement for that, not a nice-to-have.
+**1. Start with the Pi 5, not the Pi 4.** The Pi 4B works fine for DNS and Keepalived, but the Pi 5 is a big step up for containerized workloads. If you're buying new today, skip the 4 entirely.
 
-**2. Start with the Pi 5, not the Pi 4.** The Pi 4B works fine for DNS and Keepalived, but the Pi 5 is a big step up for containerized workloads. If you're buying new today, skip the 4 entirely.
-
-**3. Label cables from day one.** I didn't. Before labeling, my patch panel was a tangle of identical cables where tracing a single port meant following it by hand. The Brother label maker paid for itself in saved debugging time within a week.
+**2. Label cables from day one.** I didn't. Before labeling, my patch panel was a tangle of identical cables where tracing a single port meant following it by hand. The Brother label maker paid for itself in saved debugging time within a week.
 
 ---
 

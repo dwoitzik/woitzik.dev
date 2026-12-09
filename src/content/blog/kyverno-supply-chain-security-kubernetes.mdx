@@ -16,6 +16,8 @@ Kubernetes has no opinion about what you run. You can deploy a container with no
 
 Below are the three policies running on my k3s cluster and the Audit-first rollout that lets you enforce gradually without breaking existing workloads.
 
+**Update (2026-12-09):** the three policies still exist with the same names and scope, but since 2026-11-26 they are Kyverno `ValidatingPolicy` resources (CEL, `policies.kyverno.io/v1`) with `validationActions: [Deny]` instead of the `ClusterPolicy` YAML below, and since early November they also check init containers. One workload now does need privileged mode: the Tailscale subnet router, which runs under a `PolicyException` for `disallow-privileged-containers`. The rest of this post describes the `ClusterPolicy` version.
+
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## Why Admission Control
@@ -48,7 +50,9 @@ spec:
         admissionController:
           replicas: 1
         backgroundController:
-          replicas: 1
+          enabled: true
+        reportsController:
+          enabled: true
   destination:
     server: https://kubernetes.default.svc
     namespace: kyverno
@@ -60,7 +64,7 @@ spec:
       - CreateNamespace=true
 ```
 
-Since Kyverno 1.10, the chart runs separate controllers. The admission controller handles the webhook. The reports controller runs background scans of existing resources and writes the `PolicyReport` objects; it's enabled by default, so it doesn't appear in these values. The background controller handles generate and mutate-existing rules. Without background scanning (`background: true` on each policy plus the reports controller), you only see violations at admission time, and existing non-compliant resources stay invisible.
+Since Kyverno 1.10, the chart runs separate controllers. The admission controller handles the webhook. The reports controller runs background scans of existing resources and writes the `PolicyReport` objects; it's on by default, and the values above set it explicitly anyway. The background controller handles generate and mutate-existing rules. Without background scanning (`background: true` on each policy plus the reports controller), you only see violations at admission time, and existing non-compliant resources stay invisible.
 
 ## Policy 1: Require Resource Limits (Audit)
 
@@ -234,7 +238,7 @@ spec:
 
 `monitoring` taught the real lesson. A PolicyReport only reflects pods that exist at the moment of the sweep. Right after enforcing there, the next Grafana restart from the kube-prometheus-stack chart was blocked: the chart's sidecars (`grafana-sc-dashboard`, `grafana-sc-datasources`) and other chart-templated containers in Loki and Promtail ship without resource limits by upstream default. A clean report had not meant a safe Enforce.
 
-So the limits and image-tag policies are now enforced only in namespaces whose manifests I write myself (`apps`, `database`, `security`). Patching every third-party sidecar's resources, and keeping that patched across chart upgrades, is a separate and larger job. The privileged-container policy has no such problem and is enforced in `monitoring` and `external-secrets` as well.
+So the limits and image-tag policies are now enforced only in namespaces whose manifests I write myself (`apps`, `database`, `security`). Patching every third-party sidecar's resources, and keeping that patched across chart upgrades, is a separate and larger job. The privileged-container policy has no such problem and is enforced in `monitoring` and `external-secrets` as well (and `security` too, today).
 
 One version note: the chart pinned above ships Kyverno 1.12, where `spec.validationFailureAction` is the switch. From Kyverno 1.13 on, that field is deprecated in favor of a per-rule `validate.failureAction`.
 

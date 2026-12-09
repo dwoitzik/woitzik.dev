@@ -1,6 +1,6 @@
 ---
-title: "My Media Stack Lives in Two Containers and a Python CronJob"
-description: "Jellyfin in a GPU-passthrough LXC, SABnzbd and the *arr apps on a second LXC, and a Python CronJob in k3s. Why the media stack left Kubernetes."
+title: "My Media Stack Lives in Two Containers and a Cron Watchdog"
+description: "Jellyfin in a GPU-passthrough LXC, SABnzbd and the *arr apps on a second LXC, and a cron watchdog for stuck queues. Why the media stack left Kubernetes."
 date: "2026-09-13"
 updated: "2026-11-25"
 tags: ["Homelab", "Proxmox", "Networking", "Self-Hosted"]
@@ -10,9 +10,9 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-My media acquisition stack (SABnzbd for Usenet downloads, Sonarr for TV, Radarr for movies, Bazarr for subtitles, NZBHydra2 for indexer search) used to run as k3s Deployments. It worked, but three problems made it a bad fit for Kubernetes: GPU access for Jellyfin transcoding, per-flow traffic isolation for indexer queries versus the actual download path, and the NFS file-locking trap for the apps' SQLite databases.
+My media acquisition stack (SABnzbd for Usenet downloads, Sonarr for TV, Radarr for movies, Bazarr for subtitles, NZBHydra2 for indexer search) used to run as k3s Deployments. It worked, but two problems made it a bad fit for Kubernetes: GPU access for Jellyfin transcoding, and per-flow traffic isolation for indexer queries versus the actual download path. Moving out also took the apps' SQLite databases off NFS.
 
-So I moved the media stack out of k3s entirely. Jellyfin runs in its own GPU-passthrough LXC. The acquisition stack runs in a second LXC with Docker Compose. A Python CronJob in k3s bridges the two via Traefik Service+Endpoints.
+So I moved the media stack out of k3s entirely. Jellyfin runs in its own GPU-passthrough LXC. The acquisition stack runs in a second LXC with Docker Compose, with a cron watchdog on the same LXC that clears stuck queue items. k3s still fronts both through Traefik, using Services with hand-written Endpoints.
 
 **Update:** the first version of this stack wrapped the whole acquisition LXC in a Mullvad WireGuard tunnel via [gluetun](https://github.com/qdm12/gluetun), on the assumption that every flow out of that box needed VPN protection equally. Two days later I tore that back out. "The Traffic-Isolation Rethink" below explains why a single blanket tunnel was the wrong model for what these five apps do.
 
@@ -70,11 +70,9 @@ Tor's bandwidth can't handle bulk transfers, and routing downloads through it wo
 
 The acquisition LXC (`ct-srv-media-acq-01`) runs all five apps this way: no blanket tunnel, no kill-switch sidecar to maintain, no shared failure mode between "is Eweka's SSL up" and "is the VPN provider's WireGuard endpoint reachable today."
 
-### NFS File Locking
+### SQLite Off NFS
 
-In the k3s setup, both the media files and the apps' config directories lived on NFS. As I wrote in [the SQLite trap article](/blog/nfs-vs-local-path-sqlite-trap/), NFS file-locking semantics don't play well with embedded databases. Sonarr and Radarr keep their state in SQLite, and those databases corrupt on NFS under concurrent access.
-
-Moving the acquisition stack to a local LXC with local storage eliminates the NFS lock problem. The media files themselves (downloaded episodes, movies) still live on NFS for sharing, but the application databases stay local.
+A side benefit of the move: Sonarr and Radarr keep their state in SQLite, and as I wrote in [the SQLite trap article](/blog/nfs-vs-local-path-sqlite-trap/), NFS file-locking semantics don't play well with embedded databases. On the LXC, the app config directories sit on the container's local root disk. The media files themselves (downloaded episodes, movies) still live on NFS for sharing, but the application databases stay local.
 
 ## The Architecture
 
@@ -82,13 +80,6 @@ Moving the acquisition stack to a local LXC with local storage eliminates the NF
 ┌─────────────────────────────────────────────┐
 │  k3s Cluster                                │
 │  ┌─────────────────────────────────────┐    │
-│  │ Python CronJob (every 10 min)       │    │
-│  │ - Checks Sonarr/Radarr queue        │    │
-│  │ - Clears stuck items                │    │
-│  │ - Triggers Jellyfin library scan    │    │
-│  └──────────┬──────────────────────────┘    │
-│             │ HTTP via Traefik              │
-│  ┌──────────▼──────────────────────────┐    │
 │  │ Traefik IngressRoutes               │    │
 │  │ - sabnzbd.woitzik.dev               │    │
 │  │ - sonarr.woitzik.dev                │    │
@@ -105,6 +96,7 @@ Moving the acquisition stack to a local LXC with local storage eliminates the NF
 │  ┌─────────┐ ┌──────────────┐              │
 │  │ Bazarr  │ │ NZBHydra2    │              │
 │  └─────────┘ └──────────────┘              │
+│  cron: queue watchdog every 10 min          │
 └─────────────────────────────────────────────┘
 ┌─────────────────────────────────────────────┐
 │  ct-srv-jellyfin-01 (LXC, GPU passthrough)  │
@@ -151,55 +143,49 @@ The IngressRoute for Jellyfin:
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: jellyfin
+  name: media-final
   namespace: apps
 spec:
   entryPoints: [websecure]
   routes:
     - match: Host(`media.woitzik.dev`)
       kind: Rule
-      middlewares: [{name: authelia}]
+      middlewares: [{name: crowdsec-bouncer}, {name: jellyfin-ratelimit}]
       services:
         - name: jellyfin
           port: 8096
-  tls:
-    secretName: wildcard-woitzik-dev-tls
 ```
 
-The media stack gets [Authelia](/blog/k3s-authelia-proxmox-homelab/) protection, wildcard TLS, and [Cloudflare Tunnel](/blog/cloudflare-tunnel-zero-inbound-ports/) external access, the same as every in-cluster service. The only difference is the backend IP.
+The SABnzbd, Sonarr, Radarr, Bazarr and NZBHydra2 routes carry the [Authelia](/blog/k3s-authelia-proxmox-homelab/) middleware, the same as every in-cluster service, and are reachable only from the LAN or the VPN. The only difference is the backend IP. Jellyfin is the exception: its native TV and phone apps can't follow Authelia's browser redirect, so its route has no Authelia middleware and Jellyfin's own login gates access.
 
-## The Python CronJob
+**Update (2026-12-09):** since 2026-10-19 (ADR-064), `media.woitzik.dev` is also reachable from outside through the [Cloudflare Tunnel](/blog/cloudflare-tunnel-zero-inbound-ports/), which points straight at the Jellyfin LXC. The Traefik route above serves LAN and VPN clients and carries the matching rate limit.
 
-A Python CronJob runs every 10 minutes inside k3s and watches the media stack from the cluster side:
+## The Queue Watchdog
+
+The watchdog runs on the acquisition LXC itself. The Ansible role installs a cron entry that calls a script every 10 minutes:
 
 ```yaml
-# CronJob that monitors media acquisition
-schedule: "*/10 * * * *"
-jobTemplate:
-  spec:
-    template:
-      spec:
-        containers:
-          - name: media-watchdog
-            image: python:3.12-slim
-            command:
-              - python
-              - /scripts/media-watchdog.py
+# ansible/roles/media_acquisition/tasks/main.yml
+- name: Schedule queue watchdog every 10 minutes
+  ansible.builtin.cron:
+    name: media-acq-queue-watchdog
+    minute: "*/10"
+    job: /usr/local/bin/media-acq-queue-watchdog.sh >> /var/log/media-acq-queue-watchdog.log 2>&1
 ```
 
-The script:
-1. Queries Sonarr/Radarr APIs for stuck queue items (downloads stuck for >30 minutes)
-2. Clears stuck items and re-triggers the download
-3. Checks Jellyfin's library scan status
-4. Posts status to Discord via webhook
+The script is a bash wrapper around an inline Python block. It:
+1. Reads the Sonarr and Radarr API keys from their `config.xml`
+2. Queries each app's `/api/v3/queue` for items stuck in a warning state for more than 30 minutes (a fresh grab sits in "warning" briefly during a normal import)
+3. Removes those items from SABnzbd and blocklists the release, so the same release is not grabbed again
+4. Posts to Discord via webhook, but only when it actually cleared something
 
-Without this CronJob, stuck downloads sit indefinitely. Sonarr and Radarr only act on what the download client reports: their failed-download handling kicks in when SABnzbd marks a job as failed. When SABnzbd stalls without reporting a failure, the *arr apps keep waiting.
+Without it, a bad release (a corrupt archive, a raw disc image, an import that never completes) sits in the queue and blocks every grab behind it. That import-queue jam, not SABnzbd, was the recurring cause of "Usenet does nothing": SABnzbd's own retry logic already handles transient network failures, and nothing else clears a jammed *arr import queue.
+
+An earlier Python search script did live in k3s, as a ConfigMap. No CronJob ever ran it, and it was deleted in August 2026. Everything that needs a schedule now runs as cron on the LXC.
 
 ## What I'd Change
 
-1. **Replace hardcoded Endpoints with DNS.** The manual Endpoints pattern works but is fragile: if an LXC's IP changes, I have to update the Endpoints by hand. An `ExternalName` Service pointing at a DNS name (Headscale MagicDNS entries, for example) would survive IP changes (Traefik's Kubernetes CRD provider needs `allowExternalNameServices` enabled for that). The core `Endpoints` API has also been deprecated since Kubernetes 1.33 in favor of `EndpointSlice`, so the hand-written objects need migrating anyway.
-
-2. **Move the CronJob to a native LXC cron.** The Python script runs in a k3s Pod but talks to LXC-hosted services. It has no business being in the cluster. A systemd timer on the media acquisition LXC would be simpler.
+**Replace hardcoded Endpoints with DNS.** The manual Endpoints pattern works but is fragile: if an LXC's IP changes, I have to update the Endpoints by hand. An `ExternalName` Service pointing at a DNS name (Headscale MagicDNS entries, for example) would survive IP changes (Traefik's Kubernetes CRD provider needs `allowExternalNameServices` enabled for that). The core `Endpoints` API has also been deprecated since Kubernetes 1.33 in favor of `EndpointSlice`, so the hand-written objects need migrating anyway.
 
 ---
 

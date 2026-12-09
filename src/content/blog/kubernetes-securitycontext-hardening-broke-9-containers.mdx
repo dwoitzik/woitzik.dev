@@ -10,7 +10,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-`kubeconform` passed. `kubectl --dry-run` passed. The PR looked exactly like what every Kubernetes security checklist tells you to do: `capabilities.drop: [ALL]`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false` on every container that was missing a `securityContext`. Schema-valid, reviewed, merged. The cluster runs on a [BMAX Mini PC\*](/go/4bv3yF1): small environment, same failure modes as production. The [iFixit Toolkit\*](/go/4wKbVEW) came in handy when I had to open the machine to swap a drive after one of these outages.
+`kubeconform` passed. `kubectl --dry-run` passed. The PR looked exactly like what every Kubernetes security checklist tells you to do: `capabilities.drop: [ALL]`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false` on every container that was missing a `securityContext`. Schema-valid, reviewed, merged. The cluster runs on a [BMAX Mini PC\*](/go/4bv3yF1): small environment, same failure modes as production. The [iFixit Toolkit\*](/go/4wKbVEW) came in handy the same week, when I opened the machine to repaste the CPU while chasing host freezes.
 
 This cluster runs ArgoCD with `selfHeal: true`, so merge is deploy. Twelve containers broke. I found ten of them in the first twenty minutes and two more about half an hour after the merge. Two of them were Postgres, backing Paperless and Nextcloud. That is an outage, not a degraded side service.
 

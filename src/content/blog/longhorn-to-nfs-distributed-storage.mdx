@@ -50,7 +50,7 @@ resource "proxmox_virtual_environment_container" "ct_srv_nfs_01" {
   }
 
   memory {
-    dedicated = 2048
+    dedicated = 4096
     swap      = 1024
   }
 
@@ -114,12 +114,12 @@ NFS gives up replication and node-failure tolerance. If the NFS server dies, eve
 
 After migrating from Longhorn to NFS, I defined the rule:
 
-| Application            | Storage Class | Reason                                                                     |
-| ---------------------- | ------------- | -------------------------------------------------------------------------- |
-| PostgreSQL (CNPG)      | local-path    | CNPG manages its own replication                                           |
-| Garage S3 metadata     | local-path    | [SQLite file-locking (the NFS trap)](/blog/nfs-vs-local-path-sqlite-trap/) |
-| Mealie, Home Assistant | local-path    | SQLite databases                                                           |
-| Everything else        | nfs-client    | Default, survives pod rescheduling                                         |
+| Application         | Storage Class | Reason                                                                     |
+| ------------------- | ------------- | -------------------------------------------------------------------------- |
+| PostgreSQL (CNPG)   | local-path    | CNPG manages its own replication                                           |
+| Garage S3 metadata  | local-path    | [SQLite file-locking (the NFS trap)](/blog/nfs-vs-local-path-sqlite-trap/) |
+| Mealie, Vaultwarden | local-path    | SQLite databases                                                           |
+| Everything else     | nfs-client    | Default, survives pod rescheduling                                         |
 
 The principle: **embedded databases go on local-path (file-locking), everything else goes on NFS (survivability).** PostgreSQL also lands on local-path, for a different reason: CNPG handles replication itself, so the storage underneath only needs to be local and fast.
 
