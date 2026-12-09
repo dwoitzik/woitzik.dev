@@ -48,21 +48,21 @@ So Home Assistant moved to the Pi as a Docker container on the host network, dep
 
 I decided these up front, for how I actually use the room, before touching an integration. That mattered more than any integration.
 
-| Situation                                                               | What happens                                                                                               |
-| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| It gets dark (sun below 2°, below 6° when cloud cover is 80% or more)   | Lights on, matching the time of day, over two minutes                                                      |
-| Dark before 17:00                                                       | Day and work light: lamp 90%, strip 40%, 4000 K                                                            |
-| 17:00 to 20:00                                                          | Late afternoon and evening work: 80%, 3000 K, switched over ten minutes                                    |
-| From 20:00                                                              | Relaxing: 60%, 2700 K, over 15 minutes                                                                     |
-| Before sleep: 22:00 Sunday to Thursday, midnight on Friday and Saturday | Dimmer and warmer (lamp 40%, strip 30%, 2400 K) over 15 minutes                                            |
-| 15 minutes before lights out                                            | Lights that are on dim slowly to 10% (lamp) and 8% (strip) at 2200 K                                       |
-| Lights out                                                              | 22:45 Sunday to Thursday, 02:00 on Friday and Saturday nights                                              |
-| TV on in the dark                                                       | Bias lighting by app: films strip 20% at 6500 K, lamp off; YouTube and console lamp 20%; football lamp 40% |
-| TV off                                                                  | Back to the light that fits the time, over 30 seconds                                                      |
-| Leaving                                                                 | Everything off about five minutes after the phone leaves the Wi-Fi                                         |
-| Coming home in the dark                                                 | The light that fits the time; if that would be "off", a dim orientation light for 30 minutes               |
-| Weekday mornings                                                        | Sunrise light 30 minutes before the alarm, 06:00 on days a toggle is set, never on weekends                |
-| Away for more than 24 hours                                             | Lights on and off at varying times in the evening                                                          |
+| Situation                                                               | What happens                                                                                                                                                                                   |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| It gets dark (sun below 0°, below 1° when cloud cover is 80% or more)   | Lights on, matching the time of day, over two minutes                                                                                                                                          |
+| Dark before 17:00                                                       | Day and work light: lamp 90%, strip 40%, 4000 K                                                                                                                                                |
+| 17:00 to 20:00                                                          | Late afternoon and evening work: 80%, 3000 K, switched over ten minutes                                                                                                                        |
+| From 20:00                                                              | Relaxing: 60%, 2700 K, over 15 minutes                                                                                                                                                         |
+| Before sleep: 22:00 Sunday to Thursday, midnight on Friday and Saturday | Dimmer and warmer (lamp 40%, strip 30%, 2400 K) over 15 minutes                                                                                                                                |
+| 15 minutes before lights out                                            | Lights that are on dim slowly to 10% (lamp) and 8% (strip) at 2200 K                                                                                                                           |
+| Lights out                                                              | 22:45 Sunday to Thursday, 02:00 on Friday and Saturday nights                                                                                                                                  |
+| TV on in the dark                                                       | Bias lighting by app: films strip 20% at 6500 K, lamp off; YouTube and console lamp 20%; football lamp 40%                                                                                     |
+| TV off                                                                  | Back to the light that fits the time, over 30 seconds                                                                                                                                          |
+| Leaving                                                                 | Everything off about five minutes after the phone leaves the Wi-Fi                                                                                                                             |
+| Coming home in the dark                                                 | The light that fits the time; if that would be "off", a dim orientation light for 30 minutes                                                                                                   |
+| Weekday mornings                                                        | Sunrise light from the alarm time (07:30, or 06:00 after "early alarm"): lamp from 1% to 60% and 4000 K in ten minutes on a curve, off after 30 minutes unless I changed it; never on weekends |
+| Away for more than 24 hours                                             | Lights on and off at varying times in the evening                                                                                                                                              |
 
 Two helpers keep the automation from being annoying:
 
