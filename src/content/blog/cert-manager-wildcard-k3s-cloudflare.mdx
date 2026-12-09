@@ -83,6 +83,8 @@ spec:
 
 `installCRDs: true`: cert-manager needs its CRDs (`Certificate`, `ClusterIssuer`, `CertificateRequest`, etc.). Without this value you have to install them separately before the chart works. From chart v1.15 the value is called `crds.enabled`; `installCRDs` is deprecated there.
 
+**Update (2026-12-09):** The manifest above is the v1.14.4 setup this post was written against. I have since upgraded my cluster to chart v1.21.3, which uses `crds.enabled: true` (plus `crds.keep: true`); the two `extraArgs` are unchanged.
+
 `--dns01-recursive-nameservers`: this is the non-obvious one. Before telling Let's Encrypt to validate, cert-manager runs its own propagation check, using the resolvers from the pod's `/etc/resolv.conf` (the cluster DNS) to find the zone's nameservers. If the internal resolver answers for `yourdomain.com` itself (split-horizon DNS on the router, a local override) or caches the empty answer, the check never passes and the challenge hangs. Pointing cert-manager at `1.1.1.1` and `8.8.8.8` takes the internal resolver out of the loop.
 
 `--dns01-recursive-nameservers-only`: by default cert-manager uses the recursive resolvers only to locate the authoritative nameservers and then queries those directly. This flag makes it run the whole check against the listed recursive resolvers instead, which helps when the authoritative servers aren't directly reachable from the cluster.
@@ -213,7 +215,7 @@ The most common failure: the Cloudflare API token doesn't have DNS edit permissi
 
 ## The Timing Problem
 
-DNS-01 challenges take longer than HTTP-01. TXT record propagation alone can take 30 to 60 seconds, Let's Encrypt verification adds another lookup, and the whole challenge typically completes in 2 to 5 minutes. If you're used to HTTP-01 finishing in 30 seconds, this feels slow, but it's normal.
+DNS-01 challenges take longer than HTTP-01. The TXT record has to propagate before cert-manager's own check passes, and Let's Encrypt then does its own lookup, so the challenge takes minutes rather than seconds. If you're used to HTTP-01, this feels slow, but it's normal.
 
 You can follow the flow on the Challenge resource. `kubectl describe challenge -n kube-system` shows a `Presented` event once the TXT record is created ("Presented challenge using DNS-01 challenge mechanism"), and while cert-manager's own propagation check is still failing, the status reason reads "Waiting for DNS-01 challenge propagation: ..." followed by the lookup error. When Let's Encrypt accepts the record, a `DomainVerified` event appears and the Challenge is cleaned up.
 

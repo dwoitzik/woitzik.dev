@@ -62,7 +62,7 @@ spec:
 
 ## Step 2: Headscale Configuration
 
-The full configuration lives in a ConfigMap. The key names below are for Headscale 0.22.x, the version this deployment pins. Headscale 0.23 renamed several of them (`database.type`, `dns`, `policy.path`, among others), so check the `config-example.yaml` for your release before copying.
+The full configuration lives in a ConfigMap. The key names below are for Headscale 0.22.x, the version this deployment pinned when I wrote this (six days later I upgraded to 0.29.1 and migrated the config; it runs 0.29.8 today). Headscale 0.23 renamed several of them (`database.type`, `dns`, `policy.path`, among others), so check the `config-example.yaml` for your release before copying.
 
 ```yaml
 # kubernetes/apps/headscale/configmap.yaml

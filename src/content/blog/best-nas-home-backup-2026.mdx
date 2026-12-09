@@ -97,7 +97,7 @@ The PCIe slot is the other differentiator. It is the only unit in this list that
 **Cons:**
 - QTS is less polished than DSM
 - Security track record (Deadbolt, Qlocker)
-- Higher idle power than Synology (~15-18W without drives)
+- Higher idle power than Synology (QNAP lists 18.3W with the disks in standby)
 - Louder fan than Synology at comparable load
 - Thinner support documentation
 
@@ -143,7 +143,7 @@ Earlier versions of this guide got two specs wrong. Per Synology's spec sheet:
 
 It has a 2.5GbE port alongside a 1GbE port, so for a 4-bay HDD array the drives are usually the bottleneck before the network is. There is no PCIe slot, so 10GbE is not an upgrade path on this model.
 
-Power consumption scales with drives: around 15-20W idle with four drives spun down, 35-45W under load with four active drives. Plan your power budget accordingly.
+Power consumption scales with drives. Synology's spec sheet lists 28.25W in access mode and 6.10W with the drives in hibernation, so most of the budget is the disks, not the board.
 
 **Pros:**
 - SHR with 4 bays, the most flexibility for mixed drives
@@ -186,19 +186,19 @@ The enclosure idles at around 8-10W, competitive with Synology, and the efficien
 
 ## Head-to-Head Comparison
 
-| Feature    | DS225+                  | TS-264     | F2-425        | DS425+              | DXP2800   |
-| ---------- | ----------------------- | ---------- | ------------- | ------------------- | --------- |
-| CPU        | J4125 (4C)              | N5095 (4C) | N5095 (4C)    | J4125 (4C)          | N100 (4C) |
-| Base RAM   | 2GB                     | 8GB        | 4GB           | 2GB                 | 8GB       |
-| Max RAM    | 6GB                     | 16GB       | 16GB          | 6GB                 | 16GB      |
-| Bays       | 2                       | 2          | 2             | 4                   | 2         |
-| NIC        | 1x 2.5GbE + 1x 1GbE     | 2x 2.5GbE  | 1x 2.5GbE     | 1x 2.5GbE + 1x 1GbE | 1x 2.5GbE |
-| M.2 Slots  | None                    | 2          | None          | 2 (cache or pool)   | 2         |
-| HDMI       | No                      | Yes (2.1)  | Yes           | No                  | Yes (4K)  |
-| PCIe Slot  | No                      | Yes        | No            | No                  | No        |
-| Idle Power | 6.08W (HDD hibernation) | ~15-18W    | Not published | ~15-20W             | ~8-10W    |
-| OS         | DSM 7.3                 | QTS 5      | TOS 7         | DSM 7.3             | UGOS      |
-| Price band | €320-350                | €480-510   | €290-320      | €580-620            | €340-370  |
+| Feature    | DS225+                  | TS-264               | F2-425        | DS425+                  | DXP2800   |
+| ---------- | ----------------------- | -------------------- | ------------- | ----------------------- | --------- |
+| CPU        | J4125 (4C)              | N5095 (4C)           | N5095 (4C)    | J4125 (4C)              | N100 (4C) |
+| Base RAM   | 2GB                     | 8GB                  | 4GB           | 2GB                     | 8GB       |
+| Max RAM    | 6GB                     | 16GB                 | 16GB          | 6GB                     | 16GB      |
+| Bays       | 2                       | 2                    | 2             | 4                       | 2         |
+| NIC        | 1x 2.5GbE + 1x 1GbE     | 2x 2.5GbE            | 1x 2.5GbE     | 1x 2.5GbE + 1x 1GbE     | 1x 2.5GbE |
+| M.2 Slots  | None                    | 2                    | None          | 2 (cache or pool)       | 2         |
+| HDMI       | No                      | Yes (2.1)            | Yes           | No                      | Yes (4K)  |
+| PCIe Slot  | No                      | Yes                  | No            | No                      | No        |
+| Idle Power | 6.08W (HDD hibernation) | 18.3W (disk standby) | Not published | 6.10W (HDD hibernation) | ~8-10W    |
+| OS         | DSM 7.3                 | QTS 5                | TOS 7         | DSM 7.3                 | UGOS      |
+| Price band | €320-350                | €480-510             | €290-320      | €580-620                | €340-370  |
 
 <em>Specs are from the manufacturers' spec sheets. TerraMaster publishes no idle power figure for the F2-425, so that cell says so instead of guessing.</em>
 

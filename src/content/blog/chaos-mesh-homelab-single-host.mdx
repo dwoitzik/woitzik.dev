@@ -18,7 +18,7 @@ I set up two weekly chaos experiments on my k3s cluster (three VMs on a single P
 
 ## The Setup
 
-Chaos Mesh runs in the `chaos-mesh` namespace, deployed via Helm chart v2.8.3:
+Chaos Mesh ran in the `chaos-mesh` namespace, deployed via Helm chart v2.8.3:
 
 ```yaml
 # kubernetes/system/chaos-mesh/application.yml
@@ -122,7 +122,7 @@ The scheduled test that actually runs is `dr-game-day` (`kubernetes/system/monit
 
 `homepage` is the target because it is stateless (its only volume is an `emptyDir` rebuilt by an init container) and runs with `replicas: 1`, so no second replica hides the downtime window and there is no data to lose. The RBAC Role can only delete pods in `apps`, and the script only selects `app=homepage`. The first triggered run on 2026-08-26 recovered in 18 seconds. Backup integrity has its own monthly job that restores [Velero backups](/blog/velero-garage-k3s-backup/) into a scratch namespace; the game day measures recovery speed, not restore correctness.
 
-Chaos Mesh is still installed for ad-hoc experiments, applied on demand against whatever I have labeled for that run.
+Chaos Mesh itself is gone too. It was removed on 2026-11-05: no Chaos Mesh resources of any kind existed any more, and the install still carried a cost, an unauthenticated dashboard on a NodePort and a privileged `chaos-daemon` with `hostPID`. If I want an ad-hoc experiment again, the Application is one revert away.
 
 ## What It Taught
 

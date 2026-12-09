@@ -122,7 +122,7 @@ The lesson I took from this applies well beyond AI: a manual step next to IaC is
 
 ## 4. Two Smaller Ansible Traps
 
-**Pull only when needed.** The first role ran `ollama pull gemma4:26b` on every playbook run. When an unrelated fix in a shared role pulled the AI host into a normal Ansible run, it started a multi-gigabyte download again and caused a real I/O storm on the host. The role now checks first:
+**Pull only when needed.** The first role ran `ollama pull gemma4:26b` on every playbook run. When an unrelated fix in a shared role pulled the AI host into a normal Ansible run, it started a multi-gigabyte download again and drove the host load past 50 and starved the k3s VMs' disk I/O. Since August 2026 the role checks first (today the same check loops over a list of smaller models):
 
 ```yaml
 - name: Check whether the Gemma 4 26B-A4B model is already present
@@ -163,9 +163,11 @@ volumes:
 
 Because `OLLAMA_BASE_URL` points at the AI container's IP, Open WebUI finds the model on first start, with no configuration in the interface.
 
+**Update (2026-12-09):** Two weeks after this post, Open WebUI moved from Docker Compose into the k3s cluster. It still points at the same `OLLAMA_BASE_URL`, and the image is now pinned to a version instead of `:main`.
+
 ## Where It Stands Now
 
-I barely used the local model, and its 32 GB memory reservation was the biggest driver of memory overcommit on the host. So the container was cut down to 2 cores and 4 GB and stopped by default. It runs again now (`started = true` in Terraform), because paperless-gpt and Open WebUI use it, sized at 4 cores with a matching CPU limit of 4 and 8 GB for qwen2.5:7b, which swapped at 4 GB. That only fits a small model. A 26B or 27B model no longer fits, and that is a deliberate trade-off: the rest of the homelab matters more than a chat window I rarely open.
+I barely used the local model, and its memory reservation (32 GB at first, still 24 GB in August when live usage was under 40 MB) was one of the largest drivers of memory overcommit on the host. So the container was stopped by default and later cut down to 2 cores and 4 GB. It runs again now (`started = true` in Terraform), because paperless-gpt and Open WebUI use it, sized at 4 cores with a matching CPU limit of 4 and 8 GB for qwen2.5:7b, which swapped at 4 GB. That only fits a small model. A 26B or 27B model no longer fits, and that is a deliberate trade-off: the rest of the homelab matters more than a chat window I rarely open.
 
 What I would tell someone with the same hardware:
 

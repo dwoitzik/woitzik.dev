@@ -13,7 +13,7 @@ On 2026-10-16 and 2026-10-17 my critical `SLOAvailabilityFastBurn` alert kept fi
 
 ## The Symptom
 
-The probe is a Prometheus blackbox job, `blackbox-http`, running the `http_auth_ok` module every 60 seconds against two public names: `headscale.woitzik.dev` and `photos.woitzik.dev`. The burn-rate rules on top of it are the ones from [SLO burn-rate alerting with Prometheus](/blog/slo-burn-rate-alerting-prometheus-k3s/), with a 99.9% target:
+The probe is a Prometheus blackbox job, `blackbox-http`, running the `http_auth_ok` module every 60 seconds. In October it covered two public names: `headscale.woitzik.dev` and `photos.woitzik.dev`. The burn-rate rule on top of it came from [SLO burn-rate alerting with Prometheus](/blog/slo-burn-rate-alerting-prometheus-k3s/), with a 99.9% target. This is the rule as it stood during the incident; on 2026-11-25 it moved to the SRE Workbook windows (1 h and 5 m at a 14.4x burn rate, `for: 10m`):
 
 ```yaml
 - alert: SLOAvailabilityFastBurn

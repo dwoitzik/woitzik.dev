@@ -36,7 +36,7 @@ Unbound runs on the two [Raspberry Pi 4B\*](/go/4wNS0oI) edge nodes (rpi-srv-01 
 # ansible/roles/unbound/tasks/main.yml (compose excerpt)
 services:
   unbound:
-    image: klutchell/unbound:1.26.1@sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36
+    image: klutchell/unbound:v1.26.2@sha256:8443262fa41fd22c18c6d98c25b350076fec05eb57bd1583f0f3bb7098419e47
     container_name: unbound
     restart: unless-stopped
     mem_limit: 256m
@@ -149,7 +149,7 @@ Keepalived only moves the VIP when the node or the Keepalived process itself sto
 There is no Unbound exporter in my setup. Unbound exposes statistics through `unbound-control stats`, which needs `remote-control` enabled in the config, and an exporter such as `unbound_exporter` can turn those into Prometheus metrics. Mine has neither. What runs instead:
 
 - The container healthcheck (`dig @127.0.0.1 google.com` inside the container) plus autoheal restarts a hung Unbound.
-- A cron script on each Pi queries AdGuard on 53 and Unbound on 5335 from the host and posts to Discord when the state changes. It has no dependency on the k3s monitoring stack, so it still fires when the cluster is down.
+- A script on each Pi, run by a systemd timer every two minutes, queries AdGuard on 53 and Unbound on 5335 from the host and posts to Discord when the state changes. It has no dependency on the k3s monitoring stack, so it still fires when the cluster is down.
 - AdGuard's query log and statistics (7-day retention) are where the `home.lan` problem above showed up.
 
 <NewsletterCTA />

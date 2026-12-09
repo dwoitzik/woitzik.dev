@@ -15,7 +15,7 @@ This article maps the technical obligations most relevant to a Retrieval-Augment
 
 > **Disclaimer:** Whether a given RAG deployment counts as "high-risk" under the AI Act depends on its use case (Annex III), not its infrastructure. A customer-support RAG bot and one used for credit decisions are treated very differently. This article covers the technical logging, data governance, and cybersecurity controls relevant once a system is in scope; it is not legal classification advice.
 >
-> **Timing:** Regulation (EU) 2024/1689 originally applied the high-risk obligations for Annex III systems from 2 August 2026. The Digital Omnibus on AI, provisionally agreed by Parliament and Council in May 2026, moves that date to 2 December 2027 (2 August 2028 for high-risk systems under the Annex I product legislation). Check the final text on EUR-Lex before planning against a date.
+> **Timing:** Regulation (EU) 2024/1689 originally applied the high-risk obligations for Annex III systems from 2 August 2026. The Digital Omnibus on AI, Regulation (EU) 2026/1744, published in the Official Journal on 24 July 2026 and in force since 27 July 2026, moves that date to 2 December 2027 (2 August 2028 for high-risk systems under the Annex I product legislation). Check the consolidated text on EUR-Lex before planning against a date.
 
 ## The Obligations That Actually Touch Infrastructure
 
@@ -39,7 +39,7 @@ Systems must be designed so a human can effectively oversee them, including the 
 AI Act Requirement              →    Azure Control
 ──────────────────────────────────────────────────────────
 Record-keeping (Art. 12)        →    Diagnostic Settings on OpenAI + AI Search
-                                      Log Analytics with immutable retention
+                                      Log Analytics with a set retention period
 Data governance (Art. 10)       →    Scoped RBAC on retrieval data sources
                                       Private Endpoints - no unvetted ingestion path
 Cybersecurity (Art. 15)         →    Zero static keys (Identity Chaining)
@@ -170,6 +170,6 @@ A Zero-Trust RAG deployment built with the AI Act's technical obligations in min
 - Network isolation and content filtering as concrete Article 15 cybersecurity controls
 - Automated anomaly alerting giving a human the actual oversight capability Article 14 asks for
 
-None of this required new infrastructure. It's the same [Zero-Trust RAG module](https://github.com/dwoitzik/terraform-azurerm-openai-rag) already documented on this blog, with the logging and RBAC boundaries drawn deliberately instead of incidentally.
+The network isolation and Identity Chaining come straight from the [Zero-Trust RAG module](https://github.com/dwoitzik/terraform-azurerm-openai-rag) already documented on this blog. The diagnostic settings, the alert and the ingestion/serving RBAC split are not in the module; they are the blocks above, layered on top of it with the logging and RBAC boundaries drawn deliberately instead of incidentally.
 
 If the underlying data-pipeline thinking behind "what should this system be allowed to retrieve, and how would you know if it went wrong" is the unfamiliar part, [Designing Data-Intensive Applications*](/go/4aUtkCs) is the book I'd point at. It isn't AI-specific, but the reliability and provenance thinking transfers directly.

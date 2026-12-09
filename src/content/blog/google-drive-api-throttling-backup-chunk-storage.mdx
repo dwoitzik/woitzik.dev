@@ -59,13 +59,13 @@ It hadn't been dropped. Checking with the account owner surfaced the real story:
 # What the first PR did (wrong - re-enables a deliberately-disabled job)
 - name: Sync PBS offsite cron
   ansible.builtin.cron:
-    name: pbs-to-gdrive-sync
+    name: "PBS to GDrive offsite backup"
     state: present   # ← reintroduces a schedule the user turned off
 
 # The corrected version
 - name: Remove PBS offsite cron (deliberately disabled -- insufficient quota)
   ansible.builtin.cron:
-    name: pbs-to-gdrive-sync
+    name: "PBS to GDrive offsite backup"
     state: absent
 ```
 

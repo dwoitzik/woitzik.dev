@@ -10,7 +10,9 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-**Update, December 2026:** Home Assistant has since left k3s for a Raspberry Pi next to the Thread radio, because every Proxmox reboot stopped every automation. The reasoning is in [ADR-092](https://github.com/dwoitzik/homelab-infrastructure/blob/main/docs/decisions/ADR-092-home-assistant-on-rpi-srv-02.md). The Traefik route and the Velero backup still run through the cluster, and the setup below still works as described.
+**Update, December 2026:** Home Assistant has since left k3s for a Raspberry Pi next to the Thread radio, because every Proxmox reboot stopped every automation. The reasoning is in [ADR-092](https://github.com/dwoitzik/homelab-infrastructure/blob/main/docs/decisions/ADR-092-home-assistant-on-rpi-srv-02.md). The Traefik route and the Velero backup still run through the cluster. The rest of this post describes the k3s setup as it ran until then.
+
+**Update (2026-12-09):** Three details below no longer match my setup. The k3s Deployment and its PVC were removed on 2026-12-08. Authelia is off the `ha-final` route since 2026-12-05, so the Companion app can log in; Home Assistant's own login with TOTP and the CrowdSec bouncer gate it now, and the name still resolves only on the LAN and the tailnet. And `configuration.yaml` is in Git now, rendered by an Ansible role, with the three k3s node addresses as `trusted_proxies`.
 
 Home Assistant OS is the easiest way to run Home Assistant. It's also an appliance: it wants a whole machine or VM, backups live in its own backup system, and remote TLS means an add-on or a Nabu Casa subscription. I run Home Assistant Core as a plain Deployment on my k3s cluster instead, on the same [BMAX Mini PC*](/go/4bv3yF1) as everything else. Traefik and cert-manager handle TLS, Authelia guards the UI, Velero backs it up, and ArgoCD deploys the manifest.
 

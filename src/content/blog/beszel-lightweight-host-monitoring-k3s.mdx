@@ -1,6 +1,6 @@
 ---
 title: "Beszel: Lightweight Host Monitoring That Doesn't Deserve Its Own Server"
-description: "Beszel replaced a heavyweight stack for host metrics with one container. Kyverno caught the first deploy, and internal dashboards skip public DNS."
+description: "Beszel adds host metrics with one container instead of another exporter stack. Kyverno caught the first deploy, and internal dashboards skip public DNS."
 date: "2026-07-16"
 updated: "2026-11-25"
 tags: ["Kubernetes", "Homelab", "Monitoring"]
@@ -84,7 +84,7 @@ The PVC is `nfs-client`, not `local-path`, for the same reason as every other ap
 
 ## Kyverno Caught the First Attempt
 
-The image tag is pinned to `0.18.7`, not `:latest`. That wasn't my first instinct: I initially wrote `henrygd/beszel:latest` because it was quicker. Kyverno's `disallow-latest-tag` policy, by then enforced in the `apps` namespace, rejected it at the admission webhook before any pod was created. That's what the policy is for. With an unpinned tag, what you deploy depends on whatever the registry serves at apply time, not on what you tested.
+The image tag is pinned (`0.18.7` when I set this up; Renovate has since moved it to `0.21.2` with a digest), not `:latest`. That wasn't my first instinct: I initially wrote `henrygd/beszel:latest` because it was quicker. Kyverno's `disallow-latest-tag` policy, by then enforced in the `apps` namespace, rejected it at the admission webhook before any pod was created. That's what the policy is for. With an unpinned tag, what you deploy depends on whatever the registry serves at apply time, not on what you tested.
 
 If you run Kyverno and don't have this policy, add it. It catches exactly this kind of lazy shorthand before it turns into a "works on my machine" surprise.
 
@@ -114,17 +114,17 @@ I use the same pattern for ArgoCD, Gitea, and any other service that needs to be
 
 ## Resource Usage
 
-128Mi memory limit, 200m CPU limit. For context, Prometheus alone uses 2Gi on this cluster. Beszel's footprint is closer to a sidecar than to a standalone monitoring system.
+128Mi memory limit, 200m CPU limit. For context, Prometheus alone has a 2Gi memory limit on this cluster. Beszel's footprint is closer to a sidecar than to a standalone monitoring system.
 
-Monitoring tools have a nasty habit of becoming the thing that needs monitoring. A tool capped at 128Mi that reports on 16Gi nodes isn't going to be what tips your resource budget.
+Monitoring tools have a nasty habit of becoming the thing that needs monitoring. A tool capped at 128Mi on nodes with 8 to 14Gi of RAM isn't going to be what tips your resource budget.
 
 ## What It Covers vs. What It Doesn't
 
 Beszel handles the basics: CPU, memory, disk, network, temperatures. It does not replace Prometheus for cluster-level metrics, alerting, or log aggregation. It answers "is this specific host healthy right now?", while Prometheus answers "is my infrastructure operating within its SLOs?"
 
-In my setup, kube-prometheus-stack (Prometheus, Loki, Alertmanager, Grafana) owns cluster metrics, service-level alerting, and dashboards. Beszel owns host-level health for every machine in the rack, in one dashboard that never leaves the LAN.
+In my setup, kube-prometheus-stack (Prometheus, Loki, Alertmanager, Grafana) owns cluster metrics, service-level alerting, and dashboards. Beszel owns the quick host-level view, in one dashboard that never leaves the LAN. Right now it has one agent, running in-cluster on the k3s node it lands on, which proved the hub-to-agent path works end to end. Agents on the Proxmox host and the two Pis are the next step, not done yet.
 
-If you're running a smaller homelab without a full Prometheus stack, Beszel might be enough on its own. If you already have Prometheus, it fills the gap for non-Kubernetes hosts without adding another exporter to manage.
+If you're running a smaller homelab without a full Prometheus stack, Beszel might be enough on its own. If you already have Prometheus, it can fill the gap for non-Kubernetes hosts once their agents are in place, without adding another exporter to manage.
 
 ---
 

@@ -10,11 +10,11 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Nextcloud's PostgreSQL database ran as a StatefulSet with a Longhorn PVC. When the Proxmox host rebooted for a kernel update, Longhorn volumes took 90 seconds to reconstruct, and during that window Nextcloud returned 500 errors. It was the same [Longhorn Multi-Attach problem](/blog/longhorn-to-nfs-distributed-storage/) that pushed everything else off distributed storage on this single-host cluster. The fix: CloudNativePG (CNPG), a Kubernetes operator that manages PostgreSQL streaming replication, automatic failover and backups without depending on a distributed storage layer.
+My first PostgreSQL databases ran as plain StatefulSets. Authelia's was hand-wired: a StatefulSet, a Service and a PVC, no WAL archiving, no point-in-time recovery, and backups meant a manual `pg_dump` or nothing. At the same time the [Longhorn Multi-Attach problem](/blog/longhorn-to-nfs-distributed-storage/) was pushing every volume off distributed storage on this single-host cluster. The replacement for Authelia's database was CloudNativePG (CNPG), a Kubernetes operator that manages PostgreSQL streaming replication, automatic failover and backups without depending on a distributed storage layer.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
-> **Update (November 2026):** The manifests below describe the two-instance pattern, not what my cluster runs today. In the repo, CNPG manages the Authelia, Firefly III, n8n, Scanopy and Synapse databases in the `database` namespace, each with `instances: 1` on `local-path`, so there is no replica to fail over to. Their base backups and WAL go to a dedicated `cnpg-backups` bucket on Garage, scheduled by a `ScheduledBackup`. Nextcloud's Postgres stayed a plain StatefulSet on an NFS-backed PVC and was never moved to CNPG.
+> **Update (November 2026):** The manifests below use a Nextcloud database to show the two-instance pattern, not what my cluster runs today. In the repo, CNPG manages the Authelia, Firefly III, n8n, Scanopy and Synapse databases in the `database` namespace, each with `instances: 1` on `local-path`, so there is no replica to fail over to. Their base backups and WAL go to a dedicated `cnpg-backups` bucket on Garage, scheduled by a `ScheduledBackup`. Since 2026-11-17 that runs through the Barman Cloud plugin instead of the in-tree `barmanObjectStore`, with the same bucket paths and a 7-day retention. Nextcloud's Postgres stayed a plain StatefulSet on an NFS-backed PVC and was never moved to CNPG.
 
 ## Why Not Just StatefulSets?
 
@@ -154,7 +154,7 @@ cnpg_pg_replication_lag                                   # seconds, reported pe
 cnpg_collector_last_available_backup_timestamp            # last base backup, Unix time
 ```
 
-Grafana alert: `cnpg_pg_replication_lag > 5`. Replication is asynchronous by default, so a replica that far behind means a failover would lose the most recent writes.
+For a two-instance cluster, alert on `cnpg_pg_replication_lag > 5`. Replication is asynchronous by default, so a replica that far behind means a failover would lose the most recent writes.
 
 ## The Trade-Off
 

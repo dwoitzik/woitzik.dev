@@ -25,7 +25,7 @@ In practice, the operator-generated PodMonitor only carries the `cnpg.io/cluster
 
 The PodMonitor showed as `Synced` and `Healthy` in ArgoCD. CNPG reported it as created. But `kubectl get podmonitor -n database` showed the operator-generated one had no `release` label, and `kubectl get prometheus -o jsonpath='{.spec.podMonitorSelector}'` confirmed the selector required it. The metrics endpoint on `:9187` was never scraped.
 
-No CNPG CRD field adds metadata labels to the auto-generated PodMonitor. `podMonitorRelabelings` only rewrites samples after they're scraped; it can't make Prometheus notice the object in the first place. The fix was to disable the operator's own PodMonitor and replace it with a git-managed one:
+No CNPG CRD field adds metadata labels to the auto-generated PodMonitor. `podMonitorRelabelings` only rewrites target and sample labels; it can't make Prometheus notice the object in the first place. The fix was to disable the operator's own PodMonitor and replace it with a git-managed one:
 
 ```yaml
 # kubernetes/system/postgres/cluster.yml
@@ -72,7 +72,7 @@ context deadline exceeded
 
 The failing call was a `Lease PUT`: the leader-election renewal. The CNPG operator uses controller-runtime's standard leader-election mechanism: a single replica holds a Lease object, and when it can't renew that Lease within the deadline, controller-runtime terminates the process so another instance can take over. With a single replica, there's no other instance. The process dies, Kubernetes restarts it, it acquires leadership again, and the cycle repeats.
 
-The defaults are `--leader-lease-duration=15s` and `--leader-renew-deadline=10s`. On a host with documented I/O fragility (the same one that caused the etcd cascading failure I wrote about earlier), a brief apiserver latency blip pushes the renewal past the 10-second deadline. Controller-runtime kills the process. Kubernetes restarts it. The operator is healthy for hours, then one blip kills it again.
+The defaults are `--leader-lease-duration=15s` and `--leader-renew-deadline=10s`. On a host with documented I/O fragility (the same fsync stalls that once crash-looped k3s while it still ran on etcd), a brief apiserver latency blip pushes the renewal past the 10-second deadline. Controller-runtime kills the process. Kubernetes restarts it. The operator is healthy for hours, then one blip kills it again.
 
 The fix was the same approach I already applied to etcd's timeouts in Ansible: scale the defaults up, here by 4x for the lease and 5x for the renew deadline.
 
@@ -89,7 +89,9 @@ spec:
 
 I confirmed both flags exist via the live v1.25.0 binary's `--help` output before applying. Same discipline as with every Terraform resource: check what the running version supports instead of trusting documentation that might be version-skewed.
 
-After applying, restarts dropped to zero. A 50-second renewal deadline is generous enough to ride out the I/O spikes this host reliably produces.
+A 50-second renewal deadline rides out most of the I/O spikes this host produces. It does not make the restarts impossible: a stall longer than the deadline still kills the operator.
+
+**Update (2026-12-09):** In November I removed leader election from the operator altogether. With one replica the Lease protects nothing, and controller-runtime still renewed it every 2 seconds, about 28,900 writes per day to the k3s datastore on a worn NVMe. The operator now runs with `--leader-elect=false` and a `Recreate` update strategy, so two copies never overlap and an apiserver stall no longer kills it.
 
 ## The Pattern
 

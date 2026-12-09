@@ -172,7 +172,7 @@ Sobald der Cluster läuft, sieht der gesamte Deployment-Ablauf so aus:
 3. git push
 ```
 
-ArgoCD fragt das Repository standardmäßig alle 3 Minuten ab. Wenige Minuten nach einem Push erkennt es den Unterschied zwischen Sollzustand (Git) und Istzustand (Cluster) und gleicht ihn automatisch ab.
+ArgoCD fragt das Repository standardmäßig alle 3 Minuten ab. In meinem Cluster sind es seit August 2026 15 Minuten (`timeout.reconciliation: 900s` in `argocd-cm`), weil jeder Abgleich den Application-Status in den Datastore schreibt und das bei rund 60 Applications der größte einzelne Schreiber war. Nach einem Merge drücke ich deshalb auf Refresh. Spätestens beim nächsten Abgleich erkennt ArgoCD den Unterschied zwischen Sollzustand (Git) und Istzustand (Cluster) und gleicht ihn automatisch ab.
 
 Kein `kubectl apply`. Kein `helm upgrade`. Kein SSH auf die Nodes. Die Git-History ist das Deployment-Log.
 
@@ -198,7 +198,7 @@ Nach Schritt 2 bauen sich die Apps aus Git selbst zusammen. Der Haken ist Schrit
 
 ## Automatischer oder manueller Sync
 
-Alle Applications in diesem Setup nutzen `automated` Sync mit `selfHeal: true`. Das heißt:
+Alle Applications in diesem Setup nutzen `automated` Sync mit `selfHeal: true`, und bis auf ArgoCDs eigene Installation (`argocd-install`, bewusst ohne `prune`) auch `prune: true`. Das heißt:
 
 - ArgoCD wendet Änderungen automatisch an, sobald es eine Abweichung von Git erkennt
 - Ändert jemand im Cluster etwas von Hand (`kubectl edit`, ein Klick in einem Dashboard), setzt ArgoCD das innerhalb von Minuten zurück

@@ -1,6 +1,6 @@
 ---
 title: "CPU Scheduling for etcd: Why Proxmox cpu.units Matters"
-description: "Ollama, Minecraft and etcd compete for CPU on one Proxmox host. cpu.units gives the k3s VMs higher weight; without it, leader-election timeouts cascade."
+description: "Ollama, Minecraft and etcd compete for CPU on one Proxmox host. cpu.units gives the k3s VMs higher weight, but it cannot fix a stall that comes from the disk."
 date: "2026-09-20"
 updated: "2026-11-25"
 tags: ["Proxmox", "Kubernetes", "Performance", "Homelab"]
@@ -38,12 +38,12 @@ This is CPU weighting (priority when cores are shared), not CPU pinning (restric
 etcd's performance depends on write latency. Every write (Lease renewal, ConfigMap update, Secret sync) requires an fdatasync to the WAL (write-ahead log) on disk before etcd acknowledges it. Controllers built on controller-runtime use those Lease objects for leader election, with defaults of a 15-second lease and a 10-second renew deadline. If the leader can't renew its Lease within the deadline, controller-runtime exits the process and the pod restarts.
 
 On a single NVMe shared by all VMs, etcd's fdatasync competes with:
-- Ollama reading model weights from disk (14GB qwen2.5 model)
+- Ollama reading model weights from disk (`qwen2.5:7b`, about 5 GB)
 - Minecraft world writes from the DMZ game server
 - NFS serving PVC data to k3s pods
 - ZFS txg commits flushing dirty data
 
-Under normal load this is fine: NVMe IOPS are high enough to handle all of them. But when Ollama starts loading a 26B model (Gemma 4) and Minecraft generates terrain simultaneously, the NVMe queue depth spikes, fdatasync latency increases, and etcd's lease renewal window shrinks.
+Under normal load this is fine: NVMe IOPS are high enough to handle all of them. But when Ollama starts loading a 27B model (`gemma2:27b`, about 15 GB) and Minecraft generates terrain simultaneously, the NVMe queue depth spikes, fdatasync latency increases, and etcd's lease renewal window shrinks.
 
 Without CPU priority, the etcd process also competes for CPU time with these workloads, so it can be slow to get scheduled even after its I/O completes. The scheduler doesn't know that etcd's commit is more important than Ollama's matrix multiplication. It sees runnable threads and, at equal weight, shares the CPU equally.
 
@@ -76,24 +76,11 @@ This doesn't reduce Ollama's throughput under normal conditions. Without content
 
 ## The Evidence
 
-Before `cpu.units = 2048`, the CNPG operator was restarting due to leader-election timeouts:
+The CNPG operator is the case that shows where CPU weight stops helping. By 2026-07-10 its single pod had restarted 310 times in 21 days. Every restart's `--previous` log ended the same way: the leader-election Lease renewal against the API server timed out with `context deadline exceeded`, and controller-runtime exited the process.
 
-```
-kubectl get pods -n cnpg-system
-# NAME                                    RESTARTS
-# cnpg-cloudnative-pg-5f8b9c4d6-xk2p4   310
-```
+`cpu.units = 2048` had been on the k3s VMs since 2026-07-04, and the operator kept restarting about 15 times a day after that. CPU priority alone didn't fix it, because the stall came from API server latency on a shared disk, not from the operator waiting for a core. What fixed the loop was loosening the operator's leader-election timing to `--leader-lease-duration=60` and `--leader-renew-deadline=50` (seconds, up from the 15s/10s defaults).
 
-310 restarts in 21 days. Each restart's log showed:
-
-```
-Leader election retry deadline exceeded
-context deadline exceeded
-```
-
-After applying `cpu.units = 2048` and loosening the operator's leader-election timing (`--leader-lease-duration=60` and `--leader-renew-deadline=50`, both in seconds, up from the 15s/10s defaults), restarts dropped to zero.
-
-The CPU priority alone didn't fix it; the leader-election timeout increase was also necessary. But the CPU priority reduced the frequency of fdatasync delays enough that the 50-second deadline is never challenged under normal load.
+**Update (2026-12-09):** Since 2026-11-29 the operator runs with `--leader-elect=false` instead. With a single replica there is nothing to hand leadership to, and the Lease renewal every 2 seconds cost the operator and the Barman Cloud plugin together about 58,000 datastore writes per day.
 
 ## The RAM Priority Interaction
 

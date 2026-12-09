@@ -127,7 +127,7 @@ The filter matches on the request message, not on `status == "Pending"`. After t
 
 `one()` returns the single matching ID and errors if there are several, but on an empty list it returns `null` instead of failing, so the `precondition` is what stops the apply loudly when nothing matches. An earlier version of this snippet wrapped the lookup in `try(..., "")` to fall back to an empty string. That doesn't work: azapi rejects an empty `resource_id` as an invalid resource ID, so the run fails anyway, just with a less useful message. If no connection matches, you want the apply to stop, not an approval step that silently does nothing. Destroy needs no special handling: Terraform destroys the approval resource before the Shared Private Link it depends on, and destroying an `azapi_update_resource` only removes it from state.
 
-After `terraform apply`, the link moves from Pending to Approved in under 30 seconds, without anyone opening the Portal.
+After `terraform apply`, the link moves from Pending to Approved without anyone opening the Portal.
 
 <ProductCTA variant="inline" slug="azure-rag-enterprise" />
 

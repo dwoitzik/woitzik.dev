@@ -69,7 +69,7 @@ The separation between `apps/` and `system/` is intentional. System components a
 There is no single root Application in this repo. Applications come from two places.
 
 **Everything under `kubernetes/apps/`** is picked up by one ApplicationSet,
-`kubernetes/system/argocd/apps-applicationset.yaml`. Its git directory generator turns every
+`kubernetes/system/argocd/apps-applicationset.yml`. Its git directory generator turns every
 subdirectory into its own Application, named after the directory:
 
 ```yaml
@@ -188,7 +188,7 @@ Once the cluster is running, the entire deployment workflow is:
 3. git push
 ```
 
-ArgoCD polls the repository every 3 minutes by default. Within a few minutes of a push, it detects the difference between the desired state (Git) and the actual state (cluster) and reconciles automatically.
+ArgoCD polls the repository every 3 minutes by default. Within a few minutes of a push, it detects the difference between the desired state (Git) and the actual state (cluster) and reconciles automatically. In August 2026 I raised this repo's interval to 15 minutes (`timeout.reconciliation: 900s`), because every reconcile writes Application status into the k3s datastore. After a merge I now press Refresh instead of waiting.
 
 No `kubectl apply`. No `helm upgrade`. No SSH into nodes. The Git history is the deployment log.
 
@@ -202,7 +202,7 @@ kubectl create namespace argocd
 kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 
 # 2. Create the ApplicationSet for kubernetes/apps/*
-kubectl apply -f kubernetes/system/argocd/apps-applicationset.yaml
+kubectl apply -f kubernetes/system/argocd/apps-applicationset.yml
 
 # 3. Create each system Application once
 kubectl apply -f kubernetes/system/metallb/application.yml

@@ -49,7 +49,7 @@ Instead of one monolithic script, my `site.yml` is an orchestrator. It applies s
 ```
 
 ### 1. The Foundation (Base OS)
-Every node (LXC container, VM, or physical Raspberry Pi) runs through this baseline. It installs core utilities, hardens the OS, installs Docker, and deploys the Prometheus/Telegraf monitoring agents. `Watchtower` keeps the baseline containers updated automatically.
+Every node (LXC container, VM, or physical Raspberry Pi) runs through this baseline. It sets the hostname and timezone, installs core utilities and unattended security upgrades, installs Docker, and deploys the Prometheus `node_exporter` as the monitoring agent. `Watchtower` keeps the baseline containers updated automatically.
 
 ### 2. The High-Availability Core (Hardware Isolation)
 This is the most important design decision in the lab:

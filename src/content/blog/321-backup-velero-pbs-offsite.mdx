@@ -21,7 +21,7 @@ The 3-2-1 backup rule is simple: 3 copies of your data, on 2 different media typ
 ```
 Layer 1: Velero → Garage S3 (in-cluster, daily 05:00 UTC, 7 days)
     ↓
-Layer 2: PBS → External HDD (local, every other day 03:00 Europe/Berlin)
+Layer 2: PBS → External HDD (local, daily 03:00 Europe/Berlin)
     ↓
 Layer 3: Velero → Cloudflare R2 (offsite, daily 04:00 UTC, 3 days)
          (rclone → Google Drive: disabled)
@@ -58,8 +58,9 @@ The weak spot: Garage runs inside the cluster. If the cluster dies, Velero and G
 Proxmox Backup Server (PBS) backs up VM and LXC disk images to a [Seagate 2TB External HDD\*](/go/4vxwLpY) connected via USB.
 
 ```bash
-# Proxmox VE backup job (/etc/pve/jobs.cfg), schedule "*-*-01/2 03:00":
-# every other day at 03:00 host time (Europe/Berlin, 01:00 UTC in summer).
+# Proxmox VE backup job (/etc/pve/jobs.cfg), schedule "*-*-* 03:00":
+# daily at 03:00 host time (Europe/Berlin, 01:00 UTC in summer).
+# Until 2026-11-25 it ran every other day ("*-*-01/2 03:00").
 # Equivalent one-off run: every guest except the cloud-init template 9000,
 # to the PBS storage "local-pbs" (datastore on the USB HDD, /mnt/pbs-storage)
 vzdump --all 1 --exclude 9000 --storage local-pbs --mode snapshot \
@@ -96,11 +97,13 @@ spec:
       - argocd
 ```
 
-R2 has no egress fees, and Velero writes to it over the S3 API directly, with no consumer-sync throttling in the path. It also fixes the circular part of layer 1: Garage runs inside the cluster Velero is protecting, so an in-cluster-only target is lost with the cluster. The offsite set covers four namespaces, and the big volumes (media, Prometheus, Loki, Garage data) are excluded per pod with the same annotation. A full set is about 6.3 GB of raw volume data, which Kopia deduplicates to roughly 4 GiB in the bucket (Velero's Kopia uploader does not compress).
+R2 has no egress fees, and Velero writes to it over the S3 API directly, with no consumer-sync throttling in the path. It also fixes the circular part of layer 1: Garage runs inside the cluster Velero is protecting, so an in-cluster-only target is lost with the cluster. The offsite set covers four namespaces, and the big volumes (media, Prometheus, Loki, Garage data) are excluded per pod with the same annotation. Since 2026-11-12 the offsite schedule also skips emptyDirs and the raw Postgres data directories; the databases go offsite as `pg_dump` archives instead, written by a Velero pre-backup hook. One offsite backup now reads about 1.85 GiB of volume data, most of it Nextcloud, and Velero's Kopia uploader stores it uncompressed.
 
 R2 has no native spending cap, and I do not want to pay past the 10 GiB free tier. A CronJob, `r2-usage-guard`, checks stored bytes once a day and pauses `daily-offsite` above 9 GiB. It deliberately never resumes on its own, and it sends a "still paused" ntfy reminder with the age of the last offsite backup.
 
-That design deleted the offsite set once. With the original 7-day TTL, a full set plus a week of deltas reached the cap, and the guard paused the schedule around 2026-10-04. The reminders went unread. While the schedule was paused, the TTL kept running, and seven days after the last run every offsite backup had expired and been pruned. When I found it on 2026-10-18, R2 held about 0.23 GiB of leftover Kopia metadata and zero backups: the guard meant to avoid a small overage had removed the disaster-recovery copy. The fix was a shorter TTL (3 days instead of 7), which keeps steady state around one full set plus two days of deltas, well under the cap. The failure mode is still there: any pause that outlives the TTL wipes the offsite set, so the reminder has to be acted on.
+That design deleted the offsite set once. With the original 7-day TTL, a full set plus a week of deltas reached the cap, and the guard paused the schedule around 2026-10-04. The reminders went unread. While the schedule was paused, the TTL kept running, and seven days after the last run every offsite backup had expired and been pruned. When I found it on 2026-10-18, R2 held about 0.23 GiB of leftover Kopia metadata and zero backups: the guard meant to avoid a small overage had removed the disaster-recovery copy. The fix was a shorter TTL (3 days instead of 7), which was supposed to keep steady state around one full set plus two days of deltas, well under the cap. The failure mode is still there: any pause that outlives the TTL wipes the offsite set, so the reminder has to be acted on.
+
+> **Update (2026-12-09):** The shorter TTL was not enough. On 2026-11-12 the guard paused `daily-offsite` again at 9.13 GiB. One backup read 11 GiB, and 8.8 GiB of that was raw Postgres data directories, mostly WAL that changes every day and barely deduplicates. A file copy of a running Postgres is not a consistent backup anyway. The offsite schedule now leaves the database pods out and carries `pg_dump` archives instead (ADR-075 in the repo), which brought one backup down to about 1.85 GiB.
 
 ## The Restore Gotcha
 
@@ -128,11 +131,11 @@ Velero and PBS both ran on schedule, and until recently neither had been fully r
 
 What runs now:
 
-1. **Monthly Velero restore test** (`kubernetes/system/velero/restore-test.yml`, 06:00 UTC on the 1st): restores the `vault` namespace from the latest completed backup into a scratch namespace, waits for the restored `vault-0` to become Ready, and checks that the restored storage reports itself initialized. Failures go to ntfy. It tests `vault` instead of `database` on purpose: a namespace-mapped restore of the CNPG Postgres cluster could start a second instance archiving WAL to the same S3 path as the live one. A CNPG-native restore test is still to do.
+1. **Monthly Velero restore test** (`kubernetes/system/velero/restore-test.yml`, 06:00 UTC on the 1st): restores the `vault` namespace from the latest completed backup into a scratch namespace and checks the Vault raft snapshot that comes back with it against the archive's own SHA256SUMS. It does not restore `database` through Velero on purpose: a namespace-mapped restore of the CNPG Postgres cluster could start a second instance archiving WAL to the same S3 path as the live one. Since 2026-11-25 the same job has a second half that restores `postgres-firefly` through CNPG's own `bootstrap.recovery` into a throwaway cluster that only reads the backups. Failures go to ntfy.
 2. **Prometheus alerts on Velero itself:** failed, partially failed and stale backups, plus an alert when the Velero metrics disappear.
 3. **The R2 guard's staleness reminder**, which only helps if someone reads it.
 
-PBS restores are still manual. There is no scheduled PBS restore test yet, and that is the next gap to close.
+PBS restores are still manual. Since 2026-11-25 a weekly PBS verify job reads every new snapshot and checks its chunks, which catches corruption but is not a restore. There is no scheduled PBS restore test yet, and that is the next gap to close.
 
 ---
 

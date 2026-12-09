@@ -72,7 +72,7 @@ After the manual apply, all three endpoints returned 302 once the rollout finish
 
 ## The Second Finding: Velero's Fix That Couldn't Have Worked
 
-[Velero](/blog/velero-garage-k3s-backup/) had a merged fix for repository maintenance frequency. Kopia maintenance jobs ran too often, overlapped with backup windows, and caused timeouts. The fix set a custom maintenance frequency via Helm values.
+[Velero](/blog/velero-garage-k3s-backup/) had a merged fix for repository maintenance frequency. Kopia maintenance ran every hour on each of 11 backup repositories, and those bursts added to the I/O pressure behind DNS and API timeouts on the host. The fix set a 24-hour maintenance frequency via Helm values.
 
 The fix was synced correctly. It also did nothing, for two independent reasons:
 

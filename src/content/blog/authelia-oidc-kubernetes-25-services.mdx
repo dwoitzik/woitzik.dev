@@ -21,7 +21,7 @@ Below is the full implementation: how the pieces fit together, why I made certai
 Authelia runs as a Kubernetes Deployment in the `apps` namespace, protected by the same default-deny NetworkPolicy that applies to everything else. It has three dependencies:
 
 1. **PostgreSQL:** CNPG-managed `postgres-authelia` cluster in the `database` namespace
-2. **Redis:** session store, ephemeral (no persistence needed)
+2. **Redis:** session store, a single `redis-authelia` StatefulSet in `database` with AOF persistence on its own volume, so sessions survive a Redis restart
 3. **Vault:** hmac_secret, OIDC private keys, JWT secrets, session secrets
 
 The Traefik ForwardAuth middleware sits in front of every service. When a request hits Traefik, the middleware sends a verification request to Authelia's `/api/verify` endpoint. Authelia checks the session cookie against the access rules and returns 200 if the request is allowed. Otherwise it returns a 302 redirect to the login portal for browsers, or a 401 for requests that can't follow one. (Since Authelia 4.38, `/api/verify` is the legacy endpoint; new setups should use `/api/authz/forward-auth`.)
@@ -116,7 +116,7 @@ The migration to Vault:
 
 ```yaml
 # kubernetes/apps/authelia/external-secret.yml
-apiVersion: external-secrets.io/v1beta1
+apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   name: authelia-secrets
@@ -154,11 +154,11 @@ spec:
 
 `creationPolicy: Merge` means the External Secrets Operator doesn't own the Kubernetes Secret. It writes its keys into an existing Secret on each refresh and leaves any other keys alone; it does not create the Secret if it's missing. That made it the safe migration path: the old Secret stayed in place and ESO took over its keys one by one. If Vault is sealed or unreachable, the existing Secret persists, and Authelia keeps running on the last synced values.
 
-The users database (username, argon2id hash, group memberships) was also migrated from a plain Secret to an ExternalSecret sourced from Vault. It uses the same `creationPolicy: Merge` approach. Like the other secrets, which are mounted under `/config/secrets` and pulled into the config with Authelia's `secret` template filter, it is mounted as a file (under `/config/users`), and the Authelia config references it by path.
+The users database (username, argon2id hash, group memberships) was also migrated from a plain Secret to an ExternalSecret sourced from Vault. That one uses `creationPolicy: Owner`: ESO creates and owns the `authelia-users-db` Secret outright, because the whole file comes from one Vault property and there was nothing to merge into. Like the other secrets, which are mounted under `/config/secrets` and pulled into the config with Authelia's `secret` template filter, it is mounted as a file (under `/config/users`), and the Authelia config references it by path.
 
 ## The Postgres Backend
 
-CNPG manages the `postgres-authelia` single-instance cluster in the `database` namespace. WAL archiving goes to Garage S3 for point-in-time recovery:
+CNPG manages the `postgres-authelia` single-instance cluster in the `database` namespace. WAL archiving goes to Garage S3 for point-in-time recovery. Until November 2026 this was CNPG's in-tree `barmanObjectStore` block; it now runs through the Barman Cloud plugin on the same bucket path:
 
 ```yaml
 # kubernetes/system/postgres/cluster.yml (excerpt)
@@ -166,9 +166,20 @@ postgresql:
   parameters:
     max_connections: "100"
     shared_buffers: "64MB"
-backup:
+plugins:
+  - name: barman-cloud.cloudnative-pg.io
+    isWALArchiver: true
+    parameters:
+      barmanObjectName: postgres-authelia
+---
+# kubernetes/system/postgres/object-stores.yml (excerpt)
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: postgres-authelia
+spec:
   retentionPolicy: "7d"
-  barmanObjectStore:
+  configuration:
     destinationPath: s3://cnpg-backups/authelia
     endpointURL: http://garage.apps.svc.cluster.local:3900
     wal:
@@ -230,7 +241,7 @@ spec:
               port: 9091
 ```
 
-Both probes hit `/api/health`, which, as the schema bug showed, only confirms that the process is serving. Blackbox Exporter probes the same endpoint from outside, through Traefik, so it also catches failures on the path users take (ingress, TLS, routing) that an in-pod probe never sees.
+Both probes hit `/api/health`, which, as the schema bug showed, only confirms that the process is serving. Blackbox Exporter probes the same endpoint as well, but against Authelia's ClusterIP, not through Traefik, so it does not cover ingress, TLS or routing either.
 
 ## What I'd Change
 
