@@ -34,7 +34,7 @@ INFO: starting new backup job: vzdump
   --prune-backups 'keep-daily=7,keep-weekly=4' --mode snapshot
 ```
 
-The schedule is `*-*-01/2 03:00`, so every other night at 03:00, not daily. Every guest is included except VM `9000`, the cloud-init template, which holds no unique state. Retention is 7 daily and 4 weekly snapshots. A full run takes roughly 76 minutes.
+The schedule is `*-*-* 03:00:00`, every night at 03:00. It ran every other night until #1289 on 2026-11-25 moved it to daily. Every guest is included except VM `9000`, the cloud-init template, which holds no unique state. Retention is 7 daily and 4 weekly snapshots. A full run takes roughly 76 minutes.
 
 That run is not free on a single-disk host. All VM and LXC disks live on one DRAM-less NVMe, and a snapshot-mode backup reads every guest disk while the guests keep writing. vzdump's global throttle in `/etc/vzdump.conf` (Ansible-managed, see ADR-023) keeps it from starving everything else:
 
