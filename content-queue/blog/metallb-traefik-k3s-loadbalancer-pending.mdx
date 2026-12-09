@@ -77,15 +77,17 @@ Das deployt die Controller- und Speaker-Pods von MetalLB, konfiguriert aber noch
 Seit v0.13 wird MetalLB über Kubernetes-CRDs konfiguriert statt über eine ConfigMap. Du brauchst zwei Ressourcen: einen `IPAddressPool`, der den Bereich festlegt, und eine `L2Advertisement`, die MetalLB anweist, diese IPs per ARP im lokalen Netz anzukündigen.
 
 ```yaml
-# kubernetes/system/metallb-config/pool.yaml
+# kubernetes/system/metallb-config/pool.yml
 apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
 metadata:
   name: first-pool
   namespace: metallb-system
 spec:
+  # 10.0.20.205 is the rybbit LXC's static address
   addresses:
-  - 10.0.20.200-10.0.20.240
+  - 10.0.20.200-10.0.20.204
+  - 10.0.20.206-10.0.20.240
 ---
 apiVersion: metallb.io/v1beta1
 kind: L2Advertisement
@@ -97,7 +99,7 @@ spec:
   - first-pool
 ```
 
-Der Bereich `10.0.20.200-10.0.20.240` liegt in VLAN 20 (dem Server-VLAN), aber außerhalb des DHCP-Bereichs, und kann deshalb nicht mit dynamisch vergebenen Geräten kollidieren. Der Pool umfasst 41 nutzbare Adressen. Der [IPv4-Subnetzrechner](https://woitzik.dev/tools/subnet-calculator/) zeigt dir, was ein Präfix tatsächlich hergibt, bevor du einen Bereich für einen Pool festlegst.
+Der Bereich `10.0.20.200-10.0.20.240` liegt in VLAN 20 (dem Server-VLAN), aber außerhalb des DHCP-Bereichs (`10.0.20.150-10.0.20.199`), und kann deshalb nicht mit dynamisch vergebenen Geräten kollidieren. Mit statisch vergebenen Adressen schon: `10.0.20.205` gehört einem LXC mit fester IP, deshalb ist sie aus dem Pool ausgenommen. Der Pool umfasst 40 nutzbare Adressen. Der [IPv4-Subnetzrechner](https://woitzik.dev/tools/subnet-calculator/) zeigt dir, was ein Präfix tatsächlich hergibt, bevor du einen Bereich für einen Pool festlegst.
 
 Die eigene ArgoCD-Application, die diese Konfiguration anwendet:
 
@@ -175,7 +177,7 @@ Drei bewusste Entscheidungen stecken darin:
 
 Eine Einstellung, die dieser Service nicht zeigt, wird später wichtig, wenn du Traefik-Middlewares ergänzt: Ohne `externalTrafficPolicy: Local` sieht Traefik eine Node-Adresse statt der Client-IP, und [Rate Limiting mit Traefik auf k3s](/blog/traefik-rate-limit-middleware-k3s/) (englischer Artikel) steckt dann jeden Besucher in denselben Bucket.
 
-Diese Value-Namen passen zu Chart 27.x. Neuere Major-Versionen des Traefik-Charts haben einige davon umbenannt (vor allem die HTTP-Umleitung). Lies deshalb das Changelog des Charts, bevor du `targetRevision` hochsetzt.
+Diese Value-Namen passen zu Chart 27.x. Mein Repo ist inzwischen bei MetalLB-Chart 0.16.2 und Traefik-Chart 42.x. Neuere Major-Versionen des Traefik-Charts haben einige davon umbenannt (vor allem die HTTP-Umleitung). Lies deshalb das Changelog des Charts, bevor du `targetRevision` hochsetzt.
 
 ## Schritt 4: IP-Vergabe durch MetalLB prüfen
 
@@ -201,7 +203,7 @@ kubectl logs -n metallb-system -l app.kubernetes.io/component=speaker
 
 Sobald MetalLB und Traefik laufen:
 
-- Jeder Service vom Typ `LoadBalancer` im Cluster bekommt eine echte IP aus dem Pool `10.0.20.200-10.0.20.240`
+- Jeder Service vom Typ `LoadBalancer` im Cluster bekommt eine echte IP aus dem Pool `10.0.20.200-10.0.20.240` (ohne `.205`)
 - Jede Ingress-Ressource bekommt automatisch HTTPS über das Wildcard-Zertifikat
 - HTTP wird am Rand auf HTTPS umgeleitet, ohne Konfiguration in den Anwendungen
 - Alles läuft per GitOps: Ein `git push` ist der einzige Weg zum Deployment

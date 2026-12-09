@@ -11,24 +11,26 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 The [Acmebot hardening article](/blog/hardening-azure-acmebot-iso27001/) on this blog already got the ISO 27001 treatment: a single serverless workload mapped against Annex A. The module that the rest of this site's Azure and compliance articles build on hasn't had that treatment yet: [Hub & Spoke](/blog/azure-terraform-hub-spoke-zero-trust/), the "start here" foundation for the free Terraform templates.
 
-This article does the same control-by-control exercise against that module. It covers Annex A's technological controls (the A.8 group in ISO/IEC 27001:2022's restructured Annex A) plus one organizational control, each matched to a resource block that already exists in the module.
+This article does the same control-by-control exercise against that module. It covers Annex A's technological controls (the A.8 group in ISO/IEC 27001:2022's restructured Annex A) plus one organizational control. Four of them map to resource blocks that already exist in the module. For access control and monitoring the module has nothing of its own yet, so those two sections show the block that belongs next to it.
 
 > **Disclaimer:** ISO 27001 certification is a formal process against the full standard (the management system requirements in the main clauses, not just Annex A) performed by an accredited certification body. This article maps technical controls to infrastructure. It is not certification or legal compliance advice.
 
 ## Why the Hub & Spoke Module, Specifically
 
-A large share of Annex A's technological controls deal with network architecture, access management, and monitoring, which is what a Hub & Spoke topology exists to get right. Rather than list all 34 technological controls (many, such as malware protection or capacity management, don't touch network infrastructure at all), this covers the ones the module's Terraform code directly implements.
+A large share of Annex A's technological controls deal with network architecture, access management, and monitoring, which is what a Hub & Spoke topology exists to get right. Rather than list all 34 technological controls (many, such as malware protection or capacity management, don't touch network infrastructure at all), this covers the ones the module's Terraform code implements, plus the two that sit right next to it.
 
 ```
 Annex A Control                          →    Hub & Spoke Resource
 ──────────────────────────────────────────────────────────────────
 A.8.20 Networks security                 →    NSG Default-Deny baseline
 A.8.22 Segregation of networks           →    Spoke-to-Spoke isolation (no
-                                               direct peering, Hub-routed only)
+                                               direct peering)
 A.8.21 Security of network services      →    Centralized Private DNS Zones
 A.8.9  Configuration management          →    DINE lifecycle bypass blocks
 A.5.15 Access control                    →    Managed Identity + scoped RBAC
+                                               (added next to the module)
 A.8.16 Monitoring activities             →    Diagnostic Settings, VNet Flow Logs
+                                               (added next to the module)
 ```
 
 **[Get the module free on GitHub](https://github.com/dwoitzik/terraform-azurerm-hub-spoke)**
@@ -86,7 +88,7 @@ resource "azurerm_network_security_group" "zero_trust" {
   }
 }
 
-resource "azurerm_subnet_network_security_group_association" "spoke1_nsg" {
+resource "azurerm_subnet_network_security_group_association" "spoke1_nsg_bind" {
   subnet_id                 = azurerm_subnet.spoke1_default.id
   network_security_group_id = azurerm_network_security_group.zero_trust.id
 }
@@ -115,7 +117,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "hub_links" {
 }
 ```
 
-Centralizing every Private Link DNS zone in the Hub is what makes this control auditable. A reviewer can enumerate every DNS zone the environment depends on from one resource group, instead of discovering an undocumented zone in Spoke 3. Note that a zone linked only to the Hub VNet is not visible to peered Spokes by itself: the Spokes need to send DNS queries to a forwarder in the Hub (Azure Firewall DNS proxy or Azure DNS Private Resolver).
+Centralizing every Private Link DNS zone in the Hub is what makes this control auditable. A reviewer can enumerate every DNS zone the environment depends on from one resource group, instead of discovering an undocumented zone in Spoke 3. A zone linked only to the Hub VNet is not visible to peered Spokes, because peering does not carry zone links across. The module therefore also links every zone to both Spokes (`spoke_links`); without that, a Spoke workload resolves a Private Endpoint FQDN to its public IP. A DNS Private Resolver in the Hub is the alternative once the Spokes point their DNS servers at it.
 
 ## A.8.9: Configuration Management
 
@@ -139,7 +141,7 @@ Without this, tags written by Azure Policy remediation and Terraform's own idea 
 
 ## A.5.15: Access Control
 
-A.5.15 asks for rules controlling access based on business and information security requirements. Here that means Managed Identity and scoped role assignments rather than shared credentials:
+A.5.15 asks for rules controlling access based on business and information security requirements. Here that means Managed Identity and scoped role assignments rather than shared credentials. The network module has no Key Vault or app of its own, so this block belongs in the workload module that deploys into a Spoke:
 
 ```hcl
 resource "azurerm_role_assignment" "spoke_app_kv_secrets" {
@@ -153,7 +155,7 @@ The audit trail for this control is the role assignment's scope and role definit
 
 ## A.8.16: Monitoring Activities
 
-A.8.16 expects networks, systems, and applications to be monitored for anomalous behavior, with appropriate action taken on potential incidents. Diagnostic Settings wired to a central Log Analytics workspace are the baseline for that, and they double as the log source for A.8.15 (logging):
+A.8.16 expects networks, systems, and applications to be monitored for anomalous behavior, with appropriate action taken on potential incidents. Diagnostic Settings wired to a central Log Analytics workspace are the baseline for that, and they double as the log source for A.8.15 (logging). The module does not create a workspace or any Diagnostic Settings yet, so this is a block to add next to it:
 
 ```hcl
 resource "azurerm_monitor_diagnostic_setting" "hub_nsg_diagnostics" {
@@ -171,18 +173,18 @@ For flow-level visibility, add VNet flow logs with Traffic Analytics on the same
 
 ## What This Covers and What It Doesn't
 
-This walkthrough covers the technological controls (A.8) and the one organizational control (A.5.15) most directly implemented by the network module itself. Full ISO 27001 certification requires the entire management system: risk assessment methodology, the Statement of Applicability across all 93 Annex A controls, internal audits, management review, and the organizational (A.5), people (A.6), and physical (A.7) controls this module doesn't touch, such as supplier relationships, incident management processes, and HR security.
+This walkthrough covers the technological controls (A.8) the network module implements, plus A.5.15 and A.8.16, which need resources next to it. Full ISO 27001 certification requires the entire management system: risk assessment methodology, the Statement of Applicability across all 93 Annex A controls, internal audits, management review, and the organizational (A.5), people (A.6), and physical (A.7) controls this module doesn't touch, such as supplier relationships, incident management processes, and HR security.
 
 ## The Result
 
 Running the Hub & Spoke module against Annex A's technological controls gives you:
 
-- A.8.22 segregation enforced by peering topology and Hub routing, not just firewall rules
+- A.8.22 segregation enforced by peering topology, not just firewall rules
 - A.8.20 default-deny bound to every Spoke subnet at creation
 - A.8.21 centralized, auditable DNS for every Private Link zone
 - A.8.9 configuration that survives external policy mutation without drifting
-- A.5.15 access rights traceable to specific identities and roles
-- A.8.16 monitoring wired to a central workspace from day one
+- A.5.15 access rights traceable to specific identities and roles, in the workload modules on top
+- A.8.16 monitoring wired to a central workspace, once the Diagnostic Settings are added
 
 This is the same [free, MIT-licensed module](https://github.com/dwoitzik/terraform-azurerm-hub-spoke) behind the [NIS2](/blog/nis2-article-21-azure-terraform/), [KRITIS](/blog/kritis-bsig-azure-terraform/), and [BSI C5](/blog/bsi-c5-azure-terraform-compliance/) mappings on this blog. The pattern is the same across all four: one well-built network foundation covers most of the network-level controls each framework asks for, because they converge on the same underlying controls.
 

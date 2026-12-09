@@ -21,7 +21,7 @@ SQLite is a better fit, but it is not free. kine stores every Kubernetes object 
 
 Each Lease renewal is a write, so the leases came first. Two stood out.
 
-**nfs-subdir-external-provisioner** used the older Endpoints-based leader election, renewed every few seconds, and had flapped through 1322 leader transitions in two weeks. It runs one replica with the `Recreate` deployment strategy. The old pod is gone before the new one starts, so leader election protected nothing. A comment in my own values file even claimed the chart had no leader election at all, which was wrong.
+**nfs-subdir-external-provisioner** used the older Endpoints-based leader election, renewed every few seconds, and had flapped through 1322 leader transitions since 2026-10-20. It runs one replica with the `Recreate` deployment strategy. The old pod is gone before the new one starts, so leader election protected nothing. A comment in my own values file even claimed the chart had no leader election at all, which was wrong.
 
 **Kyverno's admission controller** renewed its lease every 2 seconds. The cleanup controller already ran with a 10-second retry period, set when I fixed the crash loop described in [How a YAML List vs Map Difference Crash-Looped My Kyverno Fix](/blog/kyverno-crash-loop-helm-extraargs-map/). The admission controller had simply never been given the same setting.
 
@@ -92,11 +92,13 @@ rate(node_disk_written_bytes_total{device="nvme0n1"}[7d])
 
 SMART `percentage_used` was 82% on 2026-11-12. The write cut slows the counter. It does not stop it, and the drive still has to be replaced.
 
+Update (2026-12-09): the drop did not hold. The same query on the host NVMe gave 2.10 MB/s for the week to 2026-11-19 and 1.88 MB/s for the week to 2026-12-09, higher than the week before #1027. A later pass found other large writers, among them an agent container writing about 19.5 GB a day (now stopped) and NZBHydra2 at about 30 GB a day, and moved Prometheus, Loki and Uptime Kuma state to the archive HDD. `percentage_used` reads 91% today.
+
 ## Why I Can't Credit #1027 Alone
 
-The second window starts at noon UTC on 2026-11-05, about five hours before the commit at 17:39 CET, and the follow-up fix landed later that evening. More importantly, a lot else changed in the same week. From the repo history, the commits that plausibly moved write load:
+The second window starts at noon UTC on 2026-11-05, about five hours before the commit at 17:39 CET, and the follow-up fix landed thirteen minutes after that. More importantly, a lot else changed in the same week. From the repo history, the commits that plausibly moved write load:
 
-- **Chaos Mesh removed** (#1029), twelve minutes after #1027. Its controller also renewed a lease every 2 seconds, and the chart re-rolled its ReplicaSet on every ArgoCD render. Same kind of churn, different PR.
+- **Chaos Mesh removed** (#1029), seventeen minutes after #1027. Its controller also renewed a lease every 2 seconds, and the chart re-rolled its ReplicaSet on every ArgoCD render. Same kind of churn, different PR.
 - **Keel removed** (#1037) and **OnlyOffice Document Server removed** (#1014, on 2026-11-04, after the first window closed). Fewer pods and objects on the server.
 - **CNPG WAL archiving every 30 minutes instead of 5** (#1033), which only took effect after #1034 let ArgoCD apply CNPG Cluster changes at all. Idle clusters had been switching to a new 16 MB WAL segment every five minutes.
 - **CNPG base backups fixed** (#1030): the Authelia cluster had been taking 24 base backups a day because of a five-field cron in a six-field schedule.

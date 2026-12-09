@@ -16,7 +16,7 @@ One of my Raspberry Pis has a USB SSD that holds the second copy of my photo lib
 
 ## What Lives on That SSD
 
-The Pi is `rpi-srv-02`, a Raspberry Pi 4B. Its main job is backup DNS: it runs AdGuard and Unbound in a VRRP pair with `rpi-srv-01`, which normally holds the virtual IP. The setup and hardening of both Pis is in [Hardening Unattended Raspberry Pi Edge Nodes](/blog/raspberry-pi-edge-hardening-watchdog-fail2ban-nftables/).
+The Pi is `rpi-srv-02`, a Raspberry Pi 4B. At the time of the incident its main job was backup DNS: it runs AdGuard and Unbound in a VRRP pair with `rpi-srv-01`, which normally holds the virtual IP. Since 2026-12-05 it also runs Home Assistant. The setup and hardening of both Pis is in [Hardening Unattended Raspberry Pi Edge Nodes](/blog/raspberry-pi-edge-hardening-watchdog-fail2ban-nftables/).
 
 The SD card is not trusted with anything write-heavy, so a USB-SATA adapter with an SSD hangs off the Pi, mounted at `/mnt/ssd`. Over time it picked up the jobs I wanted off the main Proxmox host:
 

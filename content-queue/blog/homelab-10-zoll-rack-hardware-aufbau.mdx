@@ -27,7 +27,7 @@ Alles steckt in einem kompakten 10-Zoll-Rack: nicht die 19-Zoll-Serverschränke,
 
 **Stromverteilung:** Alles hängt an einer [DIGITUS 10-Zoll-Steckdosenleiste mit 4 Steckplätzen\*](/go/3RiBttM), die ganz unten montiert ist. Sie passt ins 10-Zoll-Profil und hält das Kabelgewirr klein.
 
-Wenn du die Leistungsaufnahme des gesamten Racks im Leerlauf (47 W) und unter Last (120 W) kennst, weißt du genau, wie viel USV-Kapazität du brauchst und ob sich ein bestimmtes Mini-PC-Upgrade angesichts der zusätzlichen Wärme lohnt.
+Wenn du die Leistungsaufnahme des gesamten Racks im Leerlauf und unter Last kennst, weißt du genau, wie viel USV-Kapazität du brauchst und ob sich ein bestimmtes Mini-PC-Upgrade angesichts der zusätzlichen Wärme lohnt.
 
 ## Rechenleistung
 
@@ -39,11 +39,11 @@ Ich betreibe einen älteren BMAX B5A Pro (Ryzen 7 5825U). Wenn du heute einen ka
 
 **Das Speicher-Upgrade:** Ab Werk kommen diese Mini-PCs meist mit bescheidenem RAM. Ich habe meinen Node mit einem [Crucial 64GB DDR4 SODIMM Kit\*](/go/3QZejZn) auf 64GB aufgerüstet (oder mit dem [Crucial 64GB DDR5 SODIMM Kit\*](/go/4aUt06I), wenn du das neuere BMAX-Modell mit DDR5 nimmst). Ich habe mich für Crucial entschieden, weil Mini-PC-Plattformen bei der Speicherkompatibilität wählerisch sein können und diese Kiste rund um die Uhr läuft. Die 64GB sind kein Luxus. Sie sind das Minimum, um eine k3s-Control-Plane, mehrere Worker-Workloads und lokale LLM-Inferenz gleichzeitig zu betreiben, ohne dass sie sich um Ressourcen streiten. Die OOM-Kaskade, über die ich in [How a 1 GiB Memory Limit Took Down My Entire k3s Cluster](/blog/k3s-cascading-failure-oomkill-dns-storm/) (englischer Artikel) geschrieben habe, entstand zum Teil, weil ich unterschätzt hatte, wie schnell sich der Speicher füllt, wenn Proxmox per Ballooning RAM entzieht und kubelet die falsche Kapazität ausliest.
 
-**Backup-Speicher:** Für lokale Backups und reine Dateiablage hängt eine [Seagate Portable 2TB externe Festplatte\*](/go/4vxwLpY) direkt per USB am Host. Sie ist das Backup-Ziel, auf das sich das [Disaster-Recovery-Runbook](/blog/backup-restore-test-never-verified-network-conflict/) (englischer Artikel) bezieht, und bewusst unabhängig vom Cluster gehalten, denn ein Backup, das von genau dem System abhängt, *von dem* du wegsicherst, fällt zusammen mit ihm aus. Wenn du Backups lieber ganz vom Hypervisor-Host fernhalten willst, ist ein NAS der einfachere Weg; der Artikel [Best NAS for Home Backup and Homelab Use](/blog/nas-fuer-backup-homelab-2026/) (englischer Artikel) vergleicht fünf Geräte mit zwei und vier Schächten.
+**Backup-Speicher:** Für lokale Backups und reine Dateiablage hängt eine externe 2TB Seagate Expansion per USB 3.0 direkt am Host (die [Seagate Portable 2TB externe Festplatte\*](/go/4vxwLpY) ist das Schwestermodell). Sie ist das Backup-Ziel, auf das sich das [Disaster-Recovery-Runbook](/blog/backup-restore-test-never-verified-network-conflict/) (englischer Artikel) bezieht, und bewusst unabhängig vom Cluster gehalten, denn ein Backup, das von genau dem System abhängt, *von dem* du wegsicherst, fällt zusammen mit ihm aus. Wenn du Backups lieber ganz vom Hypervisor-Host fernhalten willst, ist ein NAS der einfachere Weg; der Artikel [Best NAS for Home Backup and Homelab Use](/blog/nas-fuer-backup-homelab-2026/) (englischer Artikel) vergleicht fünf Geräte mit zwei und vier Schächten.
 
 ### Edge-Nodes
 
-Für redundante, stromsparende Edge-Rechenleistung (Keepalived-Nodes, schlanke k3s-Agents und lokales DNS) betreibe ich einen Raspberry-Pi-Cluster.
+Für redundante, stromsparende Edge-Rechenleistung (Keepalived-Nodes und lokales DNS, bewusst ohne k3s) betreibe ich einen Raspberry-Pi-Cluster.
 
 Angefangen habe ich mit dem [db-tronic Raspberry Pi 4 (8GB) Starter Set\*](/go/4wNS0oI). Es kam als komplettes Kit mit Gehäuse, Netzteil und SD-Karte, was die Einzelbestellung der Komponenten erspart.
 
