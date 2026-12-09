@@ -19,7 +19,7 @@ I moved SABnzbd's incomplete-download folder onto a 20 GB tmpfs to get unpacking
 
 ## Why the Folder Was on a Ramdisk at All
 
-SABnzbd runs in `ct-srv-media-acq-01` (LXC 202) alongside the *arr apps, the setup described in [My Media Stack Lives in Two Containers and a Python CronJob](/blog/media-stack-two-containers-python-cronjob/). It writes every download into an *incomplete* directory while fetching, verifying and unpacking, then moves the result to the library. That directory is pure scratch. Its contents are worthless the moment a job completes or fails.
+SABnzbd runs in `ct-srv-media-acq-01` (LXC 202) alongside the *arr apps, the setup described in [My Media Stack Lives in Two Containers and a Cron Watchdog](/blog/media-stack-two-containers-python-cronjob/). It writes every download into an *incomplete* directory while fetching, verifying and unpacking, then moves the result to the library. That directory is pure scratch. Its contents are worthless the moment a job completes or fails.
 
 It had already moved twice for I/O reasons:
 

@@ -27,7 +27,7 @@ Amazon prices for mini PCs move constantly and vary by seller, so treat these as
 
 If you want the short version: the **[Beelink S12 Pro*](/go/4gGnuZ3)** is the best all-rounder for a homelab that needs to run Proxmox, containers, or lightweight VMs 24/7. If you need two 2.5GbE ports and a memory path to 64GB, the **[GMKtec M5 Ultra*](/go/4gN53Sv)** is the flexible choice. It ships with 16GB, so budget for a 2x16GB kit if you want 32GB from day one.
 
-<em>Note on this list: an earlier version recommended the Beelink EQ12, Beelink SER5 Pro, and GMKtec NucBox K6. I checked each product page on amazon.de in September 2026 and none of those three are sold on the German marketplace any more. The EQ12's listing is gone entirely, and there is no SER5 Pro with a 5625U. I would rather point you at hardware you can buy than keep recommending discontinued models, so the picks below are all currently listed on amazon.de. The trade-off is that the entry-level tier now starts around €350 rather than €190. The N100 did not get more expensive; the cheap listings disappeared.</em>
+<em>Note on this list: an earlier version recommended the Beelink EQ12, Beelink SER5 Pro, and GMKtec NucBox K6. I checked each product page on amazon.de in September 2026 and none of those three are sold on the German marketplace any more. The EQ12's listing is gone entirely, and there is no SER5 Pro with a 5625U. I would rather point you at hardware you can buy than keep recommending discontinued models, so the picks below are all currently listed on amazon.de. The trade-off is that the entry-level tier now starts around €350 rather than €155 to €190. The N100 did not get more expensive; the cheap listings disappeared.</em>
 
 ## Selection Criteria: What Matters in a Homelab Mini PC
 
@@ -80,7 +80,7 @@ The SER5 MAX is the performance pick. The Ryzen 7 7735U gives you 8 cores / 16 t
 
 The trade-off is power. Idle draw sits meaningfully higher than the N100, and under sustained compilation the fan is audible. If this machine is your primary Proxmox host running 10+ containers, the performance justifies it. If it is just running Pi-hole and a couple of lightweight services, the N100 is the smarter buy.
 
-Two things to know before you commit. First, the 16GB here is **LPDDR5 soldered on the board**. Unlike the DDR4 SO-DIMM in the S12 Pro, it cannot be swapped. The 500GB NVMe drive can be replaced with a larger one, but the RAM is fixed. Second, it has a single 2.5GbE port, so the same single-NIC caveat applies.
+Two things to know before you commit. First, the 16GB here is **LPDDR5 soldered on the board**. Unlike the DDR4 SO-DIMM in the S12 Pro, it cannot be swapped. The 500GB NVMe drive can be replaced, or joined by a second drive in the second M.2 slot, but the RAM is fixed. Second, it has a single 2.5GbE port, so the same single-NIC caveat applies.
 
 **Pros:**
 - 8 cores / 16 threads of multi-thread headroom
@@ -163,7 +163,7 @@ Be aware of two things. First, the 16GB is a preinstalled DDR4 SO-DIMM kit, not 
 | Model            | M.2 Slots         | SATA Bay   | NIC                                         |
 | ---------------- | ----------------- | ---------- | ------------------------------------------- |
 | Beelink S12 Pro  | 1                 | 2.5"       | 1x 1GbE (Beelink spec; listing says 2.5GbE) |
-| Beelink SER5 MAX | 1                 | No         | 1x 2.5GbE                                   |
+| Beelink SER5 MAX | 2                 | No         | 1x 2.5GbE                                   |
 | GMKtec M5 Ultra  | 2                 | No         | 2x 2.5GbE                                   |
 | Intel NUC 13 Pro | 1x 2280 + 1x 2242 | H-kit only | 1x 2.5GbE (Intel i226-V)                    |
 
@@ -206,7 +206,7 @@ For 80% of homelab use cases, yes. A single Ryzen 7 mini PC with 32GB RAM can ru
 
 ### What About Noise Levels?
 
-The N100-based S12 Pro is nearly silent at idle and quiet under moderate load. You will not hear it from a meter away. The SER5 MAX and M5 Ultra have audible fans under sustained load; the M5 Ultra is the loudest of the group. If noise is a primary concern, the S12 Pro or the Intel NUC 13 Pro are the quietest options with meaningful compute.
+I have not measured any of the four. An N100 with a 6W TDP has little heat to move at idle and under moderate load, so the S12 Pro's fan has little to do. The SER5 MAX and M5 Ultra dissipate a lot more heat under sustained load, so expect audible fans there. If noise is a primary concern, the S12 Pro or the Intel NUC 13 Pro are the quietest options with meaningful compute.
 
 ### Should I Buy One Powerful Mini PC or Multiple Cheaper Ones?
 
@@ -214,7 +214,7 @@ Multiple cheaper ones, almost always. One box is a single point of failure no ma
 
 ### Which Mini PC Is Best for Proxmox?
 
-For a single Proxmox node, the Beelink S12 Pro is enough if 16GB covers your VMs. If you need more than 16GB or separate uplinks, the GMKtec M5 Ultra is the pick: two 2.5GbE ports and two SO-DIMM slots up to 64GB. All four install Proxmox VE. The Intel NUC 13 Pro has the smoothest experience thanks to the Intel i226-V NIC and full kernel support. Budget boxes with Realtek 2.5GbE NICs work fine with Proxmox but may need the `r8169` driver tuned under heavy bridged traffic. The Ryzen platforms (Beelink, GMKtec) use standard x86 chipsets that the Proxmox kernel supports. As said at the top, I have not tested these four units myself; my own Proxmox host is a Ryzen 7 5825U mini PC.
+For a single Proxmox node, the Beelink S12 Pro is enough if 16GB covers your VMs. If you need more than 16GB or separate uplinks, the GMKtec M5 Ultra is the pick: two 2.5GbE ports and two SO-DIMM slots up to 64GB. All four install Proxmox VE. The Intel NUC 13 Pro has the smoothest experience thanks to the Intel i226-V NIC and full kernel support. Budget boxes with Realtek 2.5GbE NICs work fine with Proxmox but may need Realtek's own `r8125` driver instead of the kernel's `r8169` under heavy bridged traffic. The Ryzen platforms (Beelink, GMKtec) use standard x86 chipsets that the Proxmox kernel supports. As said at the top, I have not tested these four units myself; my own Proxmox host is a Ryzen 7 5825U mini PC.
 
 ### What Is a Good Intel NUC Alternative in 2026?
 
@@ -226,7 +226,7 @@ The Raspberry Pi is a legitimate homelab option for lightweight, low-power roles
 
 ## Conclusion
 
-The mini PC market for homelab use in 2026 is good, but the entry tier has thinned out. When this guide first ran, the cheapest usable N100 on amazon.de was around €190. Those listings are gone, and the cheapest N100 I can currently confirm sits around €350, roughly double. The hardware did not get worse or more expensive to make; the cheap marketplace listings disappeared. Budget accordingly, and check the current price before buying, because the gap between a €350 N100 and a €520 Ryzen 7 (before any RAM upgrade) is the real decision you are making.
+The mini PC market for homelab use in 2026 is good, but the entry tier has thinned out. When this guide first ran, the cheapest N100 listings it named on amazon.de sat around €155 to €190. Those listings are gone, and the cheapest N100 I can currently confirm sits around €350, roughly double. The hardware did not get worse or more expensive to make; the cheap marketplace listings disappeared. Budget accordingly, and check the current price before buying, because the gap between a €350 N100 and a €520 Ryzen 7 (before any RAM upgrade) is the real decision you are making.
 
 For my money, the Beelink S12 Pro is the default answer: single-digit idle watts for a box that runs 24/7, and enough N100 headroom for Proxmox, containers, and light VMs. If you need the second NIC or a box that can grow to 64GB, the GMKtec M5 Ultra is the pick. Budget for the RAM kit.
 
