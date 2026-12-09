@@ -10,7 +10,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-`kubeconform` passed. `kubectl --dry-run` passed. The PR looked exactly like what every Kubernetes security checklist tells you to do: `capabilities.drop: [ALL]`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false` on every container that was missing a `securityContext`. Schema-valid, reviewed, merged. The cluster runs on a [BMAX Mini PC\*](/go/4bv3yF1): small environment, same failure modes as production. The [iFixit Toolkit\*](/go/4wKbVEW) came in handy the same week, when I opened the machine to repaste the CPU while chasing host freezes.
+`kubeconform` passed. `kubectl --dry-run` passed. The PR looked exactly like what every Kubernetes security checklist tells you to do: `capabilities.drop: [ALL]`, `runAsNonRoot: true`, `allowPrivilegeEscalation: false` on every container that was missing a `securityContext`. Schema-valid, reviewed, merged. The cluster runs on a [BMAX Mini PC\*](/go/4bv3yF1): small environment, same failure modes as production. If you ever need to open a box like that, the [iFixit Toolkit\*](/go/4wKbVEW) has the security bits for it.
 
 This cluster runs ArgoCD with `selfHeal: true`, so merge is deploy. Twelve containers broke. I found ten of them in the first twenty minutes and two more about half an hour after the merge. Two of them were Postgres, backing Paperless and Nextcloud. That is an outage, not a degraded side service.
 
@@ -131,7 +131,7 @@ For any image you don't control, the entrypoint's behavior has to be verified **
 
 ## Addendum: Handing the Capability Back Wasn't the Best Fix Available
 
-A reader pointed out, correctly, that "give the capability back" gets a service out of an outage but gives up the thing the hardening pass was for. There's a fix that keeps both.
+"Give the capability back" gets a service out of an outage, but it gives up the thing the hardening pass was for. There is a better way that keeps both.
 
 For the root-then-drop-privileges images, the `chown` in the entrypoint exists so the unprivileged runtime user can write to a mounted volume. Kubernetes can handle that at mount time instead: with `fsGroup` set, the kubelet recursively changes the volume's group ownership to that GID and makes it group-writable before the container starts (for volume types that support ownership management; hostPath and most NFS setups don't). Combine that with `runAsUser`/`runAsGroup` set to the image's runtime user, and the container never starts as root. Most of these entrypoints check `id -u` and skip the `chown` and `su-exec` branch entirely when they aren't root, so `capabilities.drop: ["ALL"]` can stay on the main container. Check the image's entrypoint script first; that skip is a convention, not a guarantee.
 

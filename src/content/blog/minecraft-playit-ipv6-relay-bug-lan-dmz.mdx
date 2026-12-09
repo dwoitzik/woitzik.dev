@@ -138,7 +138,7 @@ While going through the public side, I found that the `_minecraft._tcp.mc` SRV r
 
 ADR-055 does not fix playit. It removes the dependency for LAN players. The account-side IPv4-only setting is the documented path for remote players, and the ADR names the fallback if playit does not recover: drop the tunnel in favor of a port forward on the FritzBox, written up as its own ADR.
 
-The pattern stuck. When I added an Enshrouded server to the same LXC a week later, it got the same LAN-to-DMZ treatment from the start: two scoped forward rules for its UDP ports, with playit only for remote players.
+The pattern stuck. When I added an Enshrouded server to the same LXC a week later, it got the same LAN-to-DMZ treatment from the start: two scoped forward rules for its UDP ports, with a playit tunnel planned for remote players.
 
 ## Checklist
 

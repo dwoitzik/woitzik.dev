@@ -125,7 +125,7 @@ Vault sealed
 
 The chain reaction is invisible until you check pod logs and see `secret "authelia-secrets" not found` or `connection refused` to Postgres (because the password never synced from Vault).
 
-Before the sidecar, I'd come back to a sealed Vault after a node restart and spend 15 minutes manually unsealing with the key shares while Authelia and Paperless's Postgres sat in CrashLoopBackOff. The sidecar turned a 15-minute manual operation into a 5-second automatic one.
+Before the sidecar, I'd come back to a sealed Vault after a node restart and unseal it by hand with the key shares while Authelia and Paperless's Postgres sat in CrashLoopBackOff. The sidecar turned that manual operation into an automatic one that runs within 5 seconds.
 
 ## The Network Policy
 

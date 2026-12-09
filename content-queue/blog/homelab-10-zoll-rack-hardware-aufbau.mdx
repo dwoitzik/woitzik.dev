@@ -21,11 +21,11 @@ Alles steckt in einem kompakten 10-Zoll-Rack: nicht die 19-Zoll-Serverschränke,
 
 **Das Gehäuse:** Ich nutze einen [DIGITUS 10-Zoll-Wandschrank mit 6 HE\*](/go/4pGBkxb). Sechs Höheneinheiten nehmen alles unten Beschriebene auf und lassen noch Platz, und die geschlossene Bauform dämpft die Geräusche spürbar. Für 10 Zoll statt 19 Zoll habe ich mich aus drei Gründen entschieden: Der Schrank passt an eine einzelne Wandhalterung, ohne dass die Befestigung einen Wandständer treffen muss, die Geräuschdämmung ist bei dem kleineren Volumen, das weniger mitschwingt, spürbar besser, und für jedes Gerät, das ich betreibe, gibt es eine Variante im 10-Zoll-Format. Ein 19-Zoll-Rack im Arbeitszimmer ist übertrieben, solange du nicht mehrere ausgewachsene Server betreibst.
 
-**Fachböden und Luftstrom:** Für die Raspberry Pis und kleinere Geräte nutze ich einen [DIGITUS 10-Zoll-Fachboden mit 1 HE, gelocht\*](/go/456lv9g). Die Lochung ist wichtiger, als es klingt: Sie hält den Luftstrom durchs Rack in Bewegung, statt die Wärme rund um die Pis zu stauen.
+**Fachböden und Luftstrom:** Für Raspberry Pis und andere kleine Geräte im 10-Zoll-Rack ist ein [DIGITUS 10-Zoll-Fachboden mit 1 HE, gelocht\*](/go/456lv9g) das passende Teil. Die Lochung ist wichtiger, als es klingt: Sie hält den Luftstrom durchs Rack in Bewegung, statt die Wärme rund um die Platinen zu stauen.
 
-**Kühlung:** Weil das Rack geschlossen ist, reicht passive Kühlung nicht immer aus. Ich habe ein Set [ARCTIC P12 120-mm-Lüfter\*](/go/44vgXJy) als Abluft eingebaut. Sie sind leise, bewegen aber genug Luft, um die Temperaturen stabil zu halten. Der eigentliche Test war der Sommer: Bei geschlossenem Rack und 28°C Raumtemperatur erreichte die NVMe des Proxmox-Hosts unter Dauerlast 72°C. Nachdem ich die P12 als Abluft eingebaut hatte, die die warme Luft oben herausziehen, sank der Wert auf 58°C. Das entscheidende Detail: Ich habe sie als Abluft montiert, nicht als Zuluft. In einem kleinen Rack ist es wirksamer, die heiße Luft herauszuziehen, als kühle Luft hineinzudrücken, weil der gelochte Fachboden von unten bereits für passive Zuluft sorgt.
+**Kühlung:** Weil das Rack geschlossen ist, reicht passive Kühlung nicht immer aus. Ich habe ein Set [ARCTIC P12 120-mm-Lüfter\*](/go/44vgXJy) als Abluft eingebaut. Sie sind leise und bewegen genug Luft für einen Schrank dieser Größe. Das entscheidende Detail: Ich habe sie als Abluft montiert, nicht als Zuluft. In einem kleinen Rack ist es wirksamer, die heiße Luft oben herauszuziehen, als kühle Luft hineinzudrücken, solange weiter unten Luft nachströmen kann, zum Beispiel durch einen gelochten Fachboden.
 
-**Stromverteilung:** Alles hängt an einer [DIGITUS 10-Zoll-Steckdosenleiste mit 4 Steckplätzen\*](/go/3RiBttM), die ganz unten montiert ist. Sie passt ins 10-Zoll-Profil und hält das Kabelgewirr klein.
+**Stromverteilung:** Für die Stromverteilung im 10-Zoll-Rack passt die [DIGITUS 10-Zoll-Steckdosenleiste mit 4 Steckplätzen\*](/go/3RiBttM) ins Profil und hält das Kabelgewirr klein.
 
 Wenn du die Leistungsaufnahme des gesamten Racks im Leerlauf und unter Last kennst, weißt du genau, wie viel USV-Kapazität du brauchst und ob sich ein bestimmtes Mini-PC-Upgrade angesichts der zusätzlichen Wärme lohnt.
 
@@ -33,7 +33,7 @@ Wenn du die Leistungsaufnahme des gesamten Racks im Leerlauf und unter Last kenn
 
 ### Primärer Proxmox-Host
 
-Das ist das Arbeitspferd des ganzen Labs. Hier läuft alles vom [lokalen KI-Stack mit Ollama](/blog/deploying-gemma-proxmox-iac/) (englischer Artikel) bis zum Großteil meiner k3s-Worker-Nodes.
+Das ist das Arbeitspferd des ganzen Labs. Hier läuft alles vom [lokalen KI-Stack mit Ollama](/blog/deploying-gemma-proxmox-iac/) (englischer Artikel) bis zu jedem Node meines k3s-Clusters.
 
 Ich betreibe einen älteren BMAX B5A Pro (Ryzen 7 5825U). Wenn du heute einen kaufst, ist der aufgerüstete [BMAX Mini-PC mit Ryzen 7 8745HS\*](/go/4bv3yF1) der direkte Nachfolger, mit einer deutlich schnelleren Radeon-780M-GPU und DDR5-Unterstützung. Wenn du andere Geräte für dieselbe Rolle vergleichst: Der [Vergleich der besten Mini-PCs fürs Homelab](/blog/mini-pc-fuer-homelab-2026/) stellt vier aktuelle Modelle nach Ausstattung, Leerlaufverbrauch und NIC gegenüber.
 
@@ -57,13 +57,13 @@ In der Netzwerkschicht passiert der Großteil der Technik. Sie ist das physische
 
 **Das Gateway:** Am Anfang der Kette steht ein [AVM FRITZ!Box 6591 Kabelmodem\*](/go/4f5WDEI) (wenn du das moderne Pendant mit Wi-Fi 6 suchst, schau dir die [FRITZ!Box 6690 Cable\*](/go/4f2yuid) an).
 
-**Core-Router:** Hinter dem Modem sitzt das Gehirn meines Netzwerks: der [MikroTik RB5009 Router\*](/go/4w08b21). Dieses eine Gerät hat ersetzt, was früher ein separater Router plus ein dummer Switch war. RouterOS gibt mir volles VLAN-Filtering und Firewall-Regeln, alles über Terraform verwaltet. (Bis [Headscale](/blog/headscale-oidc-k3s-authelia/) (englischer Artikel) im Mai 2026 den Fernzugriff übernommen hat, terminierte er auch mein WireGuard-VPN.)
+**Core-Router:** Hinter dem Modem sitzt das Gehirn meines Netzwerks: der [MikroTik RB5009 Router\*](/go/4w08b21). RouterOS gibt mir volles VLAN-Filtering und Firewall-Regeln, alles über Terraform verwaltet. (Bis [Headscale](/blog/headscale-oidc-k3s-authelia/) (englischer Artikel) im Mai 2026 den Fernzugriff übernommen hat, terminierte er auch mein WireGuard-VPN.)
 
-**Verkabelung:** Um Router, Patchpanel und Server auf dem engen Raum des 10-Zoll-Racks zu verbinden, nutze ich kurze [deleyCON CAT7-Patchkabel mit 0,5 m\*](/go/4plOgZ5). Kabel mit 50 cm halten das Rack auch ohne Kabelführungsbügel aufgeräumt.
+**Verkabelung:** Um Router und Server auf dem engen Raum des 10-Zoll-Racks zu verbinden, nutze ich kurze [deleyCON CAT7-Patchkabel mit 0,5 m\*](/go/4plOgZ5). Kabel mit 50 cm halten das Rack auch ohne Kabelführungsbügel aufgeräumt.
 
 Den RB5009 habe ich den günstigeren hEX- oder hAP-Modellen von MikroTik wegen der CPU-Reserven vorgezogen. Am VLAN-Switching selbst liegt es nicht: Laut [Switch-Chip-Doku von MikroTik](https://help.mikrotik.com/docs/spaces/ROS/pages/15302988/Switch+Chip+Features) beherrscht auch der MT7621-Switch-Chip des hEX seit RouterOS 7.1 Bridge-VLAN-Filtering in Hardware. Was der Switch-Chip nicht übernimmt, ist Traffic über VLAN-Grenzen hinweg. Inter-VLAN-Routing und jede Firewall-Regel laufen auf der CPU des Routers, und bei einer Default-Deny-Firewall zwischen fünf VLANs ist das eine Menge Traffic. Die Quad-Core-ARM64-CPU des RB5009 mit 1,4 GHz hat dafür deutlich mehr Luft als der Dual-Core-MT7621A des hEX mit 880 MHz.
 
-Hier ist der echte Terraform-Code, der die VLAN-Matrix konfiguriert, derselbe Code, der jede Firewall-Regel, jeden Bridge-Eintrag und jede IP-Adresse im Netzwerk erzeugt:
+Hier ist der echte Terraform-Code, der die VLAN-Matrix konfiguriert, derselbe Code, der die VLAN-Interfaces, Bridge-Einträge und IP-Adressen im Netzwerk erzeugt:
 
 ```hcl
 locals {
@@ -83,7 +83,7 @@ locals {
 }
 ```
 
-Dieser `locals`-Block ist die einzige Quelle der Wahrheit. Trägst du hier ein VLAN ein, erzeugt Terraform die Interfaces, DHCP-Server, Einträge in der Bridge-Matrix und Firewall-Regeln. Einen Raspberry Pi in ein anderes VLAN zu verschieben heißt, eine einzige Zahl zu ändern. Das vollständige Setup steht im [Artikel zum MikroTik VLAN-Filtering](/blog/mikrotik-vlan-filtering-terraform-proxmox/) (englischer Artikel).
+Dieser `locals`-Block ist die einzige Quelle der Wahrheit. Trägst du hier ein VLAN ein, erzeugt Terraform die Interfaces, IP-Adressen, DHCP-Server, Einträge in der Bridge-Matrix und die Firewall-Adressliste der internen Netze. Die Firewall-Regeln selbst stehen ausgeschrieben in eigenen Dateien, ein neues VLAN bekommt also keinen Zugriff, bis eine Regel ihn erlaubt. Einen Raspberry Pi in ein anderes VLAN zu verschieben heißt, eine einzige Zahl zu ändern. Das vollständige Setup steht im [Artikel zum MikroTik VLAN-Filtering](/blog/mikrotik-vlan-filtering-terraform-proxmox/) (englischer Artikel).
 
 Dieselbe Default-Deny-Haltung überträgt sich auf Azure, wo sie über NSGs, Azure Firewall und Private Link umgesetzt wird. Die Bausteine sind andere, aber das Denken in RouterOS-Regelketten lässt sich direkt übertragen.
 
@@ -93,13 +93,13 @@ Ein Homelab ist nie fertig, und für die Pflege braucht es das richtige Werkzeug
 
 ### Werkzeug
 
-**Der Werkzeugkoffer:** Jedes Mal, wenn ich einen Mini-PC öffnen oder eine M.2-SSD tauschen muss, greife ich zum [iFixit Pro Tech Toolkit\*](/go/4wKbVEW). Es hat bisher jedes Sicherheitsbit gehabt, das ich gebraucht habe, und hält jahrelang.
+**Der Werkzeugkoffer:** Um einen Mini-PC zu öffnen oder eine M.2-SSD zu tauschen, ist das [iFixit Pro Tech Toolkit\*](/go/4wKbVEW) eine sichere Wahl: Es deckt die gängigen Sicherheitsbits ab und ist auf lange Haltbarkeit gebaut.
 
-**Beschriftung:** VLANs und komplexe Patchpanels funktionieren nicht ohne beschriftete Kabel. Ich nutze das [Brother PT-H110 Beschriftungsgerät\*](/go/4wcr4PG), um beim Verfolgen von Verbindungen nicht den Verstand zu verlieren. Nachdem ich zum dritten Mal 20 Minuten damit verbracht hatte, ein Kabel zu verfolgen, weil „ich mir schon merke, welches das ist“, habe ich es gekauft. Es hätte mein erster Kauf sein sollen.
+**Beschriftung:** Sobald mehrere gleich aussehende Kabel zwischen denselben paar Geräten laufen, erspart dir ein Etikett an jedem Ende das Verfolgen von Hand. Ich beschrifte meine Kabel mit dem [Brother PT-H110 Beschriftungsgerät\*](/go/4wcr4PG).
 
 **Kabelmanagement:** Keine Kabelbinder aus Plastik im Rack! Ich nutze eine [15-m-Rolle Klett-Kabelbinder\*](/go/4bnvY3K), weil sie wiederverwendbar sind und sich nicht so fest zuziehen lassen, dass sie ein Kabel quetschen, wie es mit Kabelbindern passieren kann.
 
-**Strommessung:** Weil die Strompreise in Deutschland kein Witz sind, hängt mein komplettes Rack an einer [TP-Link Tapo P110 smarten Steckdose mit Verbrauchsmessung\*](/go/3STKPwD), damit ich die genaue Leistung und den Leerlaufverbrauch verfolgen kann.
+**Strommessung:** Die Strompreise in Deutschland sind kein Witz. Eine Messsteckdose wie die [TP-Link Tapo P110 smarte Steckdose mit Verbrauchsmessung\*](/go/3STKPwD) zwischen Wand und Rack würde dir den genauen Verbrauch im Leerlauf und unter Last zeigen.
 
 ### Leseempfehlungen
 
@@ -112,13 +112,7 @@ Ein Homelab ist nie fertig, und für die Pflege braucht es das richtige Werkzeug
 
 ## Was ich bei einem Neuanfang ändern würde
 
-Drei Dinge, in umgekehrter Reihenfolge ihrer Wichtigkeit:
-
-**1. Den RB5009 zuerst kaufen, nicht als zweiten Router.** Ich habe mit einem günstigeren MikroTik hEX angefangen und bin ihm entwachsen. Sobald mehrere VLANs über die Firewall miteinander reden, belasten Routing und Filterung die CPU, nicht den Switch-Chip, und die kleine Dual-Core-CPU des hEX ist dann die Grenze. Die CPU-Reserven des RB5009 sind dafür Pflicht und keine nette Zugabe.
-
-**2. Mit dem Pi 5 anfangen, nicht mit dem Pi 4.** Der Pi 4B reicht für DNS und Keepalived völlig aus, aber der Pi 5 ist bei containerisierten Workloads ein großer Schritt nach vorn. Wenn du heute neu kaufst, lass den 4er ganz weg.
-
-**3. Kabel vom ersten Tag an beschriften.** Habe ich nicht gemacht. Vor der Beschriftung war mein Patchpanel ein Knäuel identischer Kabel, in dem ich einem einzelnen Port nur von Hand hinterhertasten konnte. Das Beschriftungsgerät von Brother hatte sich durch eingesparte Fehlersuche innerhalb einer Woche bezahlt gemacht.
+**Mit dem Pi 5 anfangen, nicht mit dem Pi 4.** Der Pi 4B reicht für DNS und Keepalived völlig aus, aber der Pi 5 ist bei containerisierten Workloads ein großer Schritt nach vorn. Wenn du heute neu kaufst, lass den 4er ganz weg.
 
 ---
 

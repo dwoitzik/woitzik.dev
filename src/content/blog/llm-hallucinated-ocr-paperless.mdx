@@ -39,7 +39,7 @@ The output was confident, grammatically correct, and entirely fictional. The mod
 
 ## How Many Documents Were Affected
 
-The vision setting pointed at a text-only model from the day I deployed paperless-gpt: first at `gemma2:27b`, which cannot read images either, and from 2026-06-22 at `qwen2.5-coder:7b`. The fix went in on 2026-06-24, so the window was six days, not weeks. In that time the pipeline wrote fabricated OCR text and matching nonsense titles for several real documents.
+The vision setting pointed at a text-only model from the day I deployed paperless-gpt: first at `gemma2:27b`, which cannot read images either, and from 2026-06-22 at `qwen2.5-coder:7b`. The fix went in on 2026-06-24, so the window was six days, not weeks. In that time the pipeline wrote fabricated OCR text and matching nonsense titles for several real documents. The titles looked real enough that I didn't notice until I searched for a specific invoice and the document I found carried a title that matched nothing on the scan.
 
 Five of them stood out, and they had a twist. The data-quality pass after the fix found that these five were genuine, perfectly legible German letters and notices, scanned upside down. The text-only model had invented content for them, but the working vision model produced nonsense for the same rotated pages too: garbled German-looking text from one model, random Thai script from the other. Neither could cope with a page turned 180°. Rotating the five with Paperless's own `rotate` bulk action and re-running OCR fixed them. Since then, the first thing I check on any "the AI hallucinated this" report is the orientation of the source scan.
 

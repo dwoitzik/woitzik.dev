@@ -51,7 +51,7 @@ resource "routeros_ip_firewall_filter" "fwd_internal_to_dmz_enshrouded" {
 }
 ```
 
-Remote players come in through a playit.gg relay tunnel. No WAN port is forwarded. That is the same reasoning as in [my Cloudflare Tunnel setup](/blog/cloudflare-tunnel-zero-inbound-ports/), except that Cloudflare's HTTP proxy can't carry raw UDP game traffic, so the relay is playit instead of `cloudflared`.
+No WAN port is forwarded. Remote play was planned through a playit.gg relay tunnel on the playit agent that Minecraft already uses. That is the same reasoning as in [my Cloudflare Tunnel setup](/blog/cloudflare-tunnel-zero-inbound-ports/), except that Cloudflare's HTTP proxy can't carry raw UDP game traffic, so the relay would be playit instead of `cloudflared`. The tunnel for the Enshrouded port has to be created in the playit dashboard, outside the repo, and when the change merged it did not exist yet. Until it does, only LAN clients can reach the server.
 
 The current server version writes only `queryPort` (15637) into its config and drops the `gamePort` field older guides mention. I allow both 15636 and 15637 anyway, because which one a given client build uses has varied.
 

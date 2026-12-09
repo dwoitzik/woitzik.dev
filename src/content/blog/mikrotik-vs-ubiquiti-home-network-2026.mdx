@@ -13,7 +13,7 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
-MikroTik vs Ubiquiti UniFi is the networking debate that never dies in homelab circles. I have run both: a <AffiliateLink href="/go/4w08b21">MikroTik RB5009</AffiliateLink> as my primary router for over two years, with every firewall rule and VLAN managed in Terraform, and Ubiquiti UniFi gear in a friend's lab where I helped with the deployment. This is a practical breakdown of what each platform delivers for a homelab that runs Proxmox VE, k3s, and zero-trust networking, not a spec-sheet comparison.
+MikroTik vs Ubiquiti UniFi is the networking debate that never dies in homelab circles. I have run a <AffiliateLink href="/go/4w08b21">MikroTik RB5009</AffiliateLink> as my primary router for over two years, with every firewall rule and VLAN managed in Terraform. This is a practical breakdown of what each platform delivers for a homelab that runs Proxmox VE, k3s, and zero-trust networking. The MikroTik side comes from running it; the UniFi side comes from Ubiquiti's documentation and published specs.
 
 **Update (2026-12-09):** Ubiquiti's own store lists the original UniFi Dream Router (UDR) as sold out, and retailers list it as discontinued. Its successor is the Dream Router 7 (UDR7) with Wi-Fi 7. What this post says about UniFi Network, ease of use, IDS/IPS and Terraform applies to both; the hardware figures in the table are for the UDR.
 
@@ -220,6 +220,6 @@ The comparison has a clear winner for homelabs, but it is not one-sided.
 
 MikroTik wins for any homelab run as infrastructure as code. The Terraform provider, granular firewall control, hardware-offloaded VLAN switching, and 10G SFP+ uplink make the RB5009 the right choice for engineers who want to own their network stack. At €180 it is also the better value for routing performance.
 
-Ubiquiti wins for whole-home networking where ease of use, ecosystem integration, and built-in Wi-Fi matter more than IaC. The UniFi controller is the best consumer network management platform I have used, and the range of switches, APs, and cameras is a strong reason to stay in one ecosystem.
+Ubiquiti wins for whole-home networking where ease of use, ecosystem integration, and built-in Wi-Fi matter more than IaC. The UniFi controller is far easier to manage than RouterOS, and the range of switches, APs, and cameras is a strong reason to stay in one ecosystem.
 
 For a homelab running Proxmox VE, k3s, and Terraform: buy the MikroTik RB5009. The learning curve pays for itself in flexibility, control, and the ability to manage your network the same way you manage your servers, as code.

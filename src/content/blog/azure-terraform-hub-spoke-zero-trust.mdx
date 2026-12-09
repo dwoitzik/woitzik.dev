@@ -163,7 +163,7 @@ That `lifecycle` block needs an explanation.
 
 This is the detail that separates a Terraform template that works in a demo from one that survives production.
 
-When a `DeployIfNotExists` or `Modify` policy fires, it often writes metadata onto your resources, such as tags like `CreatedByPolicy=True` or `hidden-title`. Those are the two this tenant's policies add; check which tags your own policies write. The tags mean nothing to your workload, but your governance team wants them there.
+When a `DeployIfNotExists` or `Modify` policy fires, it often writes metadata onto your resources, such as tags like `CreatedByPolicy=True` or `hidden-title`. Check which tags your own policies add. The tags mean nothing to your workload, but your governance team wants them there.
 
 Terraform sees the injected tags as drift and plans to delete them. If a deny policy requires the tags, the deletion fails; if a Modify policy owns them, they come back at the next evaluation. Either way the same diff shows up on every run.
 

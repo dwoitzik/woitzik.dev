@@ -1,7 +1,7 @@
 ---
 title: "IPv6 NAT66 Behind a FritzBox: The RouterOS 7 Bug That Broke WiFi Clients"
 seoTitle: "IPv6 NAT66 Behind a FritzBox: RouterOS 7 Wi-Fi Bug"
-description: "IPv6 on MikroTik behind a FritzBox with CGN: ULA prefixes, NAT66 masquerade, and the RouterOS 7 RA default that broke FritzBox WiFi clients. Setup and fix."
+description: "MikroTik behind a FritzBox with no delegated prefix: ULA per VLAN, a NAT66 rule that needs a working IPv6 upstream, and the RouterOS 7 RA default that broke WiFi clients."
 date: "2026-06-18"
 updated: "2026-11-25"
 tags: ["MikroTik", "Networking", "Homelab"]
@@ -11,9 +11,11 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Most homelab IPv6 guides assume native IPv6 from your ISP: a delegated /56 prefix, clean RA on the WAN, no NAT. Many German home connections don't look like that. Mine is a [MikroTik RB5009\*](/go/4w08b21) behind a [FritzBox\*](/go/4f5WDEI) with CGN: the router gets a GUA on its WAN interface via SLAAC and has no delegated prefix to hand out internally. If you want IPv6 inside the network, you build it yourself.
+Most homelab IPv6 guides assume native IPv6 from your ISP: a delegated /56 prefix, clean RA on the WAN, no NAT. Mine doesn't look like that. A [MikroTik RB5009\*](/go/4w08b21) sits behind a [FritzBox\*](/go/4f5WDEI): the router gets a GUA on its WAN interface via SLAAC from the FritzBox's router advertisements and has no delegated prefix to hand out internally. If you want IPv6 inside the network, you build it yourself.
 
-This is the setup I run: ULA addressing internally, NAT66 masquerade for outbound, everything Terraform-managed. It worked until RouterOS 7's router advertisement defaults made every FritzBox WiFi client route IPv6 through the MikroTik, where the traffic got dropped.
+**Update (2026-12-09):** An earlier version of this post described my connection as CGN / DS-Lite with no public IPv4. That was wrong: the line has a public IPv4 address. The IPv6 design never depended on it, because the reason for ULA and NAT66 is the missing delegated prefix behind the FritzBox, not the IPv4 side. One more correction: a check in November 2026 found that hosts on the internal VLANs hold only their ULA address and `curl -6` to a public address fails at once. This network has no working IPv6 egress today, so read the setup below as what I built in June 2026, not as a working current state. The RouterOS 7 RA fix applies either way.
+
+This is the setup I built: ULA addressing internally, NAT66 masquerade for outbound, everything Terraform-managed. Then RouterOS 7's router advertisement defaults made every FritzBox WiFi client route IPv6 through the MikroTik, where the traffic got dropped.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -22,7 +24,7 @@ This is the setup I run: ULA addressing internally, NAT66 masquerade for outboun
 ```
 Internet
     │
-FritzBox (CGN / DS-Lite)
+FritzBox (IPv4 NAT, no prefix delegation)
     │  ether1 (WAN) - gets GUA via SLAAC from FritzBox
 MikroTik RB5009
     ├── vlan10-mgmt   fd10::1/64
@@ -33,8 +35,9 @@ MikroTik RB5009
 ```
 
 The FritzBox provides:
-- IPv4 via CGN/DS-Lite (no public IPv4)
+- IPv4 via NAT, so the MikroTik's WAN side is a client in the FritzBox LAN
 - IPv6 GUA prefix via RA on its LAN port, which MikroTik's ether1 picks up via SLAAC
+- no delegated prefix (DHCPv6-PD) for the MikroTik, so there is no GUA prefix to split across the VLANs
 
 Internally, I use ULA (`fd00::/8`, RFC 4193), the IPv6 counterpart to RFC 1918 private addressing. It is stable (it doesn't change when the ISP rotates the GUA prefix) and covers all internal communication. The NAT66 rule masquerades ULA sources to the GUA when leaving ether1.
 
@@ -219,26 +222,27 @@ The trade-off: ULA + NAT66 breaks end-to-end IPv6 reachability (GUA hosts on the
 
 ## Verifying the Setup
 
-After applying the Terraform config and the RA fix:
+After applying the Terraform config and the RA fix, these checks stay inside the network and hold without any IPv6 upstream:
 
 ```bash
-# From a device on vlan20-srv (should have fd20::/64 address)
+# From a device on vlan20-srv: ULA from the MikroTik's router advertisement
 ip -6 addr show
 # Should see: fd20::xxx/64
 
-# Test outbound IPv6
-ping6 -c 3 ipv6.google.com
-# Should succeed (NAT66 masquerades the ULA source to the GUA)
+# The router's ULA gateway answers (V6-IN-01 accepts ICMPv6)
+ping -6 -c 3 fd20::1
 
 # From a FritzBox WiFi device
 ip -6 route show
 # Default via should point to FritzBox, not MikroTik
 ```
 
+External IPv6 is a separate question. NAT66 can only translate to a GUA that ether1 actually holds, and the packets only get anywhere if the upstream routes IPv6. A test like `curl -6 https://ipv6.google.com` succeeds only with a working IPv6 upstream. I built this setup in June 2026, and my network doesn't have that upstream today: on my hosts, `curl -6` to a public address fails at once. If yours fails the same way, check `/ipv6 address print` for a GUA on ether1 before you debug the NAT rule.
+
 If WiFi clients still route through the MikroTik after the change, run `/ipv6/nd print` to confirm the ether1 entry exists. Clients also keep a learned default router until its old lifetime expires, which can take up to 30 minutes with the RouterOS default `ra-lifetime`; toggling WiFi on the client clears it faster.
 
 ---
 
-The same stable-internal-addressing trade-off shows up in Azure networking, except there it is RFC 1918 address space behind NAT Gateway or Azure Firewall instead of a CGN ISP. If you're designing the equivalent zero-trust network layer for Azure, the same default-deny-plus-explicit-allow philosophy applies.
+The same stable-internal-addressing trade-off shows up in Azure networking, except there it is RFC 1918 address space behind NAT Gateway or Azure Firewall instead of ULA behind NAT66. If you're designing the equivalent zero-trust network layer for Azure, the same default-deny-plus-explicit-allow philosophy applies.
 
 <NewsletterCTA />

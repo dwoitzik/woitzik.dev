@@ -1,6 +1,6 @@
 ---
 title: "Logic App Standard 403 Forbidden with Private Storage: Fix"
-description: "Logic App Standard failed every boot with 403 Forbidden. Private Storage needs four private endpoints (blob, file, queue, table), not two. Terraform fix inside."
+description: "Logic App Standard fails every boot with 403 Forbidden when private Storage has only two private endpoints. It needs four (blob, file, queue, table). Terraform fix inside."
 date: "2026-08-11"
 updated: "2026-11-04"
 tags: ["Azure", "Terraform", "Logic Apps", "Private Link", "Networking"]
@@ -10,21 +10,21 @@ tags: ["Azure", "Terraform", "Logic Apps", "Private Link", "Networking"]
 
 Logic App Standard is the hosting model to pick when workflows need VNet integration and a predictable App Service Plan. In a hardened Azure landing zone, its Storage Account is not reachable from the public internet and sits behind private endpoints.
 
-The deployment succeeded. Resource Group, Storage Account, private endpoints, DNS zones: everything planned cleanly and applied without an error. Then the workflow host refused to start. Every boot ended in the same `403 Forbidden`, roughly 600 milliseconds after the host registered its blob webhook endpoint.
+There is a failure pattern that catches this setup. The deployment succeeds. Resource Group, Storage Account, private endpoints, DNS zones: everything plans cleanly and applies without an error. Then the workflow host refuses to start. Every boot ends in the same `403 Forbidden`, about 600 milliseconds after start.
 
-This is the postmortem: why it happened, why three plausible fixes did not help, what finally exposed the cause, and how the generic rebuild now ships the correct configuration by default.
+This post walks through that pattern: why it happens, why three plausible fixes don't help, what exposes the cause, and how the template ships the correct configuration by default.
 
 **[View the base source code on GitHub](https://github.com/dwoitzik/azure-logic-app-standard-network)**
 
 ## The Symptom
 
-The portal designer showed generic failures (`renderComponentIntoRoot`, `Workflow validation failed`), none of which pointed anywhere useful. A direct API call against the host runtime revealed the real error:
+The portal designer shows generic failures (`renderComponentIntoRoot`, `Workflow validation failed`), none of which point anywhere useful. A direct API call against the host runtime reveals the real error:
 
 ```
 Encountered an error (ServiceUnavailable) from host runtime.
 ```
 
-The Kudu host status endpoint (`/hostruntime/admin/host/status`) confirmed the host was not just having a bad moment:
+The Kudu host status endpoint (`/hostruntime/admin/host/status`) confirms the host is not just having a bad moment:
 
 ```json
 {
@@ -35,7 +35,7 @@ The Kudu host status endpoint (`/hostruntime/admin/host/status`) confirmed the h
 }
 ```
 
-The `Forbidden` came from Storage itself, and it came back fast. That timing was the first real clue: no timeout, no firewall blackhole, no DNS hang, just a prompt, deliberate rejection.
+The `Forbidden` comes from Storage itself, and it comes back fast. That timing is the first real clue: no timeout, no firewall blackhole, no DNS hang, just a prompt, deliberate rejection.
 
 ## The Root Cause
 
@@ -48,21 +48,21 @@ A Logic App Standard is a Functions host under the hood (app kind `functionapp,w
 | **Queue**   | Internal WebJobs coordination: scale controller, trigger bookkeeping |
 | **Table**   | Internal WebJobs metadata                                            |
 
-Our wrapper built private endpoints for **Blob** and **File**, the two that look obviously necessary: the File share holds the content and Blob holds the bundle cache. Queue and Table were forgotten.
+The typical setup builds private endpoints for **Blob** and **File**, the two that look obviously necessary: the File share holds the content and Blob holds the bundle cache. Queue and Table get forgotten.
 
-The consequence is subtle. DNS for `*.queue.core.windows.net` and `*.table.core.windows.net` resolved to the **public** IP, because without a private endpoint there is no private DNS record. But the Storage Account had `publicNetworkAccess` disabled, so Storage itself rejected every Queue or Table request on the public endpoint with `403 Forbidden`, instantly. That is why the failure appeared ~600 ms after boot: Storage denies fast, it does not hang.
+The consequence is subtle. DNS for `*.queue.core.windows.net` and `*.table.core.windows.net` resolves to the **public** IP, because without a private endpoint there is no private DNS record. But the Storage Account has `publicNetworkAccess` disabled, so Storage itself rejects every Queue or Table request on the public endpoint with `403 Forbidden`, instantly. That is why the failure appears ~600 ms after boot: Storage denies fast, it does not hang.
 
-## Why Three Plausible Fixes Failed
+## Why Three Plausible Fixes Fail
 
-Each attempt was reasonable, and each targeted the wrong layer:
+Each of these is a reasonable first attempt, and each targets the wrong layer:
 
-1. **RG Contributor for the Managed Identity.** RBAC was never the problem. The Storage network rules decide whether a request may reach the account at all, based on its network origin, before any role assignment matters. Adding permissions changed nothing.
+1. **RG Contributor for the Managed Identity.** RBAC was never the problem. The Storage network rules decide whether a request may reach the account at all, based on its network origin, before any role assignment matters. Adding permissions changes nothing.
 
-2. **`vnet_route_all_enabled = false`.** This flag only controls whether all outbound traffic goes through the VNet integration. Either way, the Queue and Table calls targeted the public endpoint because of the missing private DNS records, and that endpoint was disabled. Changing the route did not change the destination.
+2. **`vnet_route_all_enabled = false`.** This flag only controls whether all outbound traffic goes through the VNet integration. Either way, the Queue and Table calls target the public endpoint because of the missing private DNS records, and that endpoint is disabled. Changing the route does not change the destination.
 
 3. **Storage data-plane RBAC (Blob/Queue/Table Data Contributor).** Permissions are useless when the request is rejected at the network layer before RBAC is evaluated.
 
-What finally worked was **Application Insights**. The Kudu logs showed only the short error with no stack trace. Attaching App Insights temporarily revealed the full exception stack and the failing method (`WorkflowExtensionProvider.Initialize`), and only then was the real dependency visible.
+What does help is **Application Insights**. The Kudu logs show only the short error with no stack trace. Attaching App Insights temporarily records the full exception stack and the failing method, and that is where the real dependency becomes visible.
 
 The lesson: when a private Storage Account rejects a request with `403`, the problem is almost never identity. It is reachability, specifically which DNS name resolves to which IP.
 
@@ -73,13 +73,13 @@ Two additional private endpoints on the same Storage Account, plus their private
 - `pe-st-queue` → `privatelink.queue.core.windows.net`
 - `pe-st-table` → `privatelink.table.core.windows.net`
 
-The private DNS zones already existed centrally; they just were not attached to this Storage Account. Once Queue and Table resolved to private IPs, the host booted cleanly on the next restart.
+If your private DNS zones live centrally, attach the two new endpoints to the existing zones; otherwise create them. Once Queue and Table resolve to private IPs, the host boots cleanly on the next restart.
 
-The rule for next time: **a Logic App Standard or Function App with private Storage needs all four Storage subresources behind private endpoints**, not only the ones that look content-related. Queue and Table are host-internal infrastructure. They appear in no configuration file you edit, which is why they get forgotten.
+The rule: **a Logic App Standard or Function App with private Storage needs all four Storage subresources behind private endpoints**, not only the ones that look content-related. Queue and Table are host-internal infrastructure. They appear in no configuration file you edit, which is why they get forgotten.
 
-## The Generic Rebuild
+## The Generic Template
 
-Instead of leaving the fix in a wrapper module, the generic template now creates all four by default. The private endpoints are a single `for_each` over the subresource list:
+The [template](https://github.com/dwoitzik/azure-logic-app-standard-network) creates all four by default. The private endpoints are a single `for_each` over the subresource list:
 
 ```hcl
 locals {
@@ -137,7 +137,7 @@ resource "azurerm_private_dns_zone_virtual_network_link" "main" {
 }
 ```
 
-Two more details from the fix are worth copying.
+Two more details in the template are worth copying.
 
 **1. Order the dependency.** The Logic App must not boot before its private endpoints exist; otherwise, the first start races the network configuration:
 
@@ -200,6 +200,6 @@ When you wire a Logic App Standard or Function App to a private Storage Account:
 
 For Logic Apps Standard, a private endpoint per Storage subresource is a hard requirement of the host runtime. Microsoft's documentation for private Storage lists all four, but Queue and Table never show up in a file you edit, so they get skipped until a `403 Forbidden` appears in the Kudu logs at every boot.
 
-The fix is deterministic, and it now lives in the template instead of in the memory of an engineer who already paid for it once.
+The fix is deterministic, so it belongs in the template, not in someone's memory.
 
 If DNS resolution and private-endpoint plumbing like this is the part that still feels like guesswork, [Netzwerke: Verstehen, Einrichten, Administrieren\*](/go/4f3kTar) is the reference I keep coming back to for the underlying concepts.
