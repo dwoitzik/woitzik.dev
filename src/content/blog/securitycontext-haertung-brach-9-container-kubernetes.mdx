@@ -65,7 +65,7 @@ su-exec: setgroups(0): Operation not permitted
 setpriv: setresuid failed: Operation not permitted
 ```
 
-Diese beiden stehen so in den Fix-Kommentaren zu Authelia und den Redis-Instanzen. Die übrigen Images scheiterten genauso an `chown` oder am setgroups-Aufruf von `setpriv`. Drei fehlschlagende Aufrufe, eine Ursache: Der Entrypoint wollte Besitzrechte setzen oder Rechte abgeben und durfte es nicht, weil die nötige Capability schon fehlte. Taucht eines dieser Muster nach einer `securityContext`-Änderung auf, ist die Lösung, die Capability zurückzugeben, nicht die Anwendung zu debuggen.
+Die erste steht so im Fix-Kommentar zu Authelia, die zweite stand so im Fix-Kommentar zu den Redis-Instanzen (#97), bevor ein späterer Umbau ihn ersetzte. Die übrigen Images scheiterten genauso an `chown` oder am setgroups-Aufruf von `setpriv`. Drei fehlschlagende Aufrufe, eine Ursache: Der Entrypoint wollte Besitzrechte setzen oder Rechte abgeben und durfte es nicht, weil die nötige Capability schon fehlte. Taucht eines dieser Muster nach einer `securityContext`-Änderung auf, ist die Lösung, die Capability zurückzugeben, nicht die Anwendung zu debuggen.
 
 ## Die Falle bei der Wiederherstellung: selfHeal macht manuelle Fixes rückgängig
 

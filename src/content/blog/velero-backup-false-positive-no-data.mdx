@@ -10,9 +10,9 @@ import ProductCTA from "@components/ProductCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Velero reported "Completed" on every daily backup. The schedule ran on time, the S3 uploads succeeded, the backup size looked reasonable. I never verified the contents, because "Completed" means completed. Or so I assumed.
+Velero reported "Completed" on every daily backup. The schedule ran on time and the S3 uploads succeeded. I never verified the contents, because "Completed" means completed. Or so I assumed.
 
-On 2026-06-19, I needed to restore a PVC. The backup existed in Garage S3. The restore completed. The PVC was empty.
+On 2026-06-19 I found out what the backups actually contained. Under "Pod Volume Backups", `velero backup describe` showed `<none included>`.
 
 Postgres data, Vaultwarden passwords, Paperless documents, Nextcloud files: none of it was there. For weeks Velero had backed up Kubernetes manifests and ignored the data in the PersistentVolumeClaims.
 
@@ -53,7 +53,7 @@ spec:
 
 No `defaultVolumesToFsBackup`. No per-backup volume hooks. A `default` volume snapshot location is listed, but no snapshot provider exists for NFS or local-path. Every backup since the schedule was created had captured only Kubernetes manifests.
 
-The backup size was misleading. Manifests for 25+ applications, with their Services, ConfigMaps, Secrets, and ExternalSecrets, add up to a few MB, which looked plausible enough that I never questioned it.
+Nothing in the status gave it away. A backup of the manifests for every application, with their Services, ConfigMaps, Secrets, and ExternalSecrets, is a real backup with real objects in it, and Velero marks it `Completed`.
 
 ## The Fix
 
@@ -67,21 +67,21 @@ spec:
 
 One line. `defaultVolumesToFsBackup: true` tells Velero to use filesystem backup for every pod volume in every namespace the backup includes. The node-agent on each node reads the volume data from the pod's volume directory on the host and Kopia uploads it to the Garage S3 bucket. That requires the node-agent DaemonSet to be deployed (`deployNodeAgent: true` in the Helm chart).
 
-After adding the flag, the next backup jumped from ~2 MB to ~4 GB: the actual data.
+A manual test backup after the change showed Kopia pod volume backups completing: the actual data.
 
 ## Verification
 
 `velero backup describe` is the way to verify that PVC data was captured. Without `--details` it prints a count per phase; with `--details` it lists every pod and volume instead:
 
 ```bash
-velero backup describe daily-backup-20260620030012 | grep -A3 "Pod Volume Backups"
+velero backup describe daily-backup-<timestamp> | grep -A3 "Pod Volume Backups"
 #   Pod Volume Backups - kopia (specify --details for more information):
-#     Completed:  12
+#     Completed:  <count>
 ```
 
 If the section reads `Pod Volume Backups: <none included>` or shows no `Completed` line, no filesystem backup happened. The backup "completed" but only captured manifests. On the CLI, `describe` is where this distinction shows up; `velero backup get` shows `Completed` either way.
 
-For automated verification, I added a post-backup check:
+For automated verification, a post-backup check can count them:
 
 ```bash
 # After each backup completes: count the PodVolumeBackup objects
@@ -107,13 +107,15 @@ Velero (k8s) → Garage S3 (k8s) → same cluster
 
 The backup is only useful for recovering individual PVCs or namespaces within a running cluster. Full cluster recovery needs the backup to exist *outside* the cluster. That's what the Cloudflare R2 offsite backup scaffolding is for, and it isn't active yet.
 
+**Update (2026-12-09):** The R2 offsite leg went live on 2026-08-22. How that broke the circularity, and what it costs, is in [the follow-up](/blog/velero-backup-circularity-garage-r2-offsite/).
+
 The secondary issue is "torn state": Velero's metadata (manifests) and the PVC filesystem backups are stored separately. If one succeeds and the other fails, you can end up with manifests but no data, or data with no manifests to restore it into. `defaultVolumesToFsBackup` doesn't solve torn state, but it at least makes sure both parts of the backup are attempted.
 
 ## What Would Have Caught This
 
 1. **A restore test.** Running `velero restore` into a test namespace monthly would have caught the empty PVCs in the first cycle.
 
-2. **Backup size monitoring.** A 2 MB backup for a cluster with 25+ apps and 4 GB of PVC data is obviously wrong. An alert on backup size below a threshold would have caught it.
+2. **Backup size monitoring.** A backup that holds only manifests is a tiny fraction of the cluster's PVC data. An alert on backup size below a threshold would have caught it.
 
 3. **Post-backup verification.** The `velero backup describe --details | grep "Pod Volume Backups"` check should run after every scheduled backup, not just when you need a restore.
 

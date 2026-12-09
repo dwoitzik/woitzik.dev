@@ -11,20 +11,13 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Every DNS lookup from every pod in my k3s cluster was appending `home.lan` to the query. External lookups like `registry-1.docker.io` became `registry-1.docker.io.home.lan`, failed locally, recursed all the way out, and added ~341ms of latency to every image pull, API call and webhook. That traffic should have gone straight to Unbound for recursive resolution instead of round-tripping through a phantom search domain. I assumed DHCP was the source, wrote a Terraform fix, and watched the plan show zero diff against live state.
+Every DNS lookup from every pod in my k3s cluster was appending `home.lan` to the query. External lookups like `registry-1.docker.io` were also tried as `registry-1.docker.io.home.lan`, recursed all the way out, failed, and took ~341ms on average where a local answer was instant. That traffic should have gone straight to Unbound for recursive resolution instead of round-tripping through a phantom search domain. I assumed DHCP was the source, wrote a Terraform fix, and watched the plan show zero diff against live state.
 
 The real source was Proxmox's cloud-init generator, three layers away from the DHCP server.
 
 ## The Symptom
 
-Prometheus showed p99 DNS latency at 341ms for external queries. Local queries (services within the cluster) resolved in under 1ms. The gap was consistent across all three k3s nodes.
-
-```
-# p99 of queries CoreDNS forwards upstream (everything outside cluster.local)
-histogram_quantile(0.99,
-  sum by (le) (rate(coredns_forward_request_duration_seconds_bucket[5m])))
-# → ~341ms
-```
+It started with volume, not latency: DNS queries went from about 40k to 1.8M per week after the move to k3s. Following that led to the `.home.lan` lookups, and those took ~341ms on average, against an instant answer for anything resolved locally.
 
 With the default `ClusterFirst` DNS policy, the kubelet copies the node's search domains into every pod's `/etc/resolv.conf` after the cluster ones. If the node has `search home.lan`, every pod inherits it. With the default `ndots:5`, any name with fewer than 5 dots is tried against the search list first, which means almost every name.
 
@@ -108,7 +101,7 @@ Pod /etc/resolv.conf search domain
     ↓ (ndots:5)
 Every DNS lookup appends .home.lan
     ↓
-~341ms latency on every external query
+~341ms per failed .home.lan lookup
 ```
 
 And the debugging trap: `terraform plan` showed zero diff on the DHCP resource because DHCP wasn't the source. A Terraform-native investigation would have concluded "no drift detected" and moved on. The real fix required:

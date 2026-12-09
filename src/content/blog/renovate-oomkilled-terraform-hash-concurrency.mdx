@@ -20,7 +20,7 @@ Three limits later (1 GiB, then 2 GiB, then 4 GiB) it was still dying. The fix w
 
 Round 1: the CronJob was OOMKilled at 1 GiB, on every retry. The scanned dependency count had just grown from about 190 to 217 after a batch of new Terraform stacks and ExternalSecrets, and 896Mi of V8 heap under a 1 GiB limit left very little room for everything outside the heap. I raised the limit to 2 GiB with a 1536Mi heap, keeping roughly 25% non-heap headroom, and suspended the CronJob until the fix merged.
 
-Round 2: a day later it was OOMKilled again at 2 GiB. Every job, three retries each, `kubectl describe pod` showing exit code 137, reason `OOMKilled`. I checked for regressions: no commit between the last clean run and the first failure had meaningfully grown the dependency count. The internal-docs relocation merged after the failures started, and Renovate doesn't scan `.md` files anyway. I read it as ordinary run-to-run variance tipping an already marginal limit over. The kernel's oom-kill records showed every kill landing only 30 to 40Mi over the 2 GiB cap, so I went to 4 GiB with a 3072Mi heap, roughly double the near-kill value.
+Round 2: a day later it was OOMKilled again at 2 GiB. Every job, three retries each, `kubectl describe pod` showing exit code 137, reason `OOMKilled`. I checked for regressions: no commit between the last clean run and the first failure had meaningfully grown the dependency count. The internal-docs relocation merged after the failures started, and Renovate doesn't scan `.md` files anyway. I read it as ordinary run-to-run variance tipping an already marginal limit over. The kernel's oom-kill records showed every kill landing just over the 2 GiB cap, so I went to 4 GiB with a 3072Mi heap, roughly double the near-kill value.
 
 That fix nearly shipped wrong. The PR merged at 3 GiB with a 2304Mi heap, because the 4 GiB edit was described in the PR but never made before merge. A follow-up PR two minutes later corrected it to 4 GiB. The CronJob was still suspended in between, so the 3 GiB version never ran.
 
@@ -69,6 +69,8 @@ resources:
 ```
 
 The CronJob had been suspended during the outage, and this fix doesn't re-enable it. That's a separate decision once the change is reviewed and validated in production.
+
+Update (2026-12-09): the memory request is 2 GiB now, the limit is still 6 GiB. On 2026-12-07 a scheduled run and a manual run landed on the control-plane node at the same time, one of them at 2.9 GiB, the node ran short of memory, and the API server went down. A 1 GiB request let the scheduler put both there.
 
 ## The Lesson
 

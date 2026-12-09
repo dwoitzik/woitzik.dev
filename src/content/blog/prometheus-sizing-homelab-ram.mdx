@@ -22,7 +22,7 @@ Prometheus keeps the most recent data (roughly the last two to three hours) in a
 - **Retention** is mostly a disk cost. Older blocks are memory-mapped and paged in when queried, so long-range queries over long retention still cost RAM.
 - **Recording rules** produce new series of their own.
 
-Target count is a poor predictor. My Prometheus scrapes 39 targets across 25 jobs and holds about 204,000 head series. Almost all of that comes from two jobs: the kubelet (cAdvisor container metrics) returns about 97,000 samples per scrape and the API server about 52,000. The largest single metrics are API server latency histograms like `apiserver_request_duration_seconds_bucket`. One detail I didn't expect: the API server still exports `etcd_request_duration_seconds_bucket` (about 22,000 series), even though this cluster's datastore is SQLite through kine, not etcd.
+Target count is a poor predictor. My Prometheus scrapes 39 targets across 25 jobs and holds about 204,000 head series. Almost all of that comes from two jobs: the kubelet on the server node returns about 97,000 samples per scrape and the API server about 52,000. The kubelet number is not cAdvisor. k3s runs the control plane in one process with one metrics registry, so the server node's kubelet `/metrics` endpoint repeats the API server's metrics. The largest single metrics are API server latency histograms like `apiserver_request_duration_seconds_bucket`. One detail I didn't expect: the API server still exports `etcd_request_duration_seconds_bucket` (about 22,000 series), even though this cluster's datastore is SQLite through kine, not etcd.
 
 ## Scrape Interval: 60s Globally
 
@@ -61,7 +61,7 @@ These are small. The out-of-cluster node-exporters each return a few thousand sa
 
 ## Retention: 30 Days, Capped at 12GiB
 
-The TSDB lives on the `nfs-client` storage class, not on the Proxmox host's local NVMe. It ran with `retention: 30d` and nothing else until it started filling the NFS volume. The fix was a size cap:
+The TSDB lived on the `nfs-client` storage class, whose export is itself a disk on the Proxmox host's boot NVMe. It ran with `retention: 30d` and nothing else until it started filling the NFS volume. The fix was a size cap:
 
 ```yaml
 prometheus:
@@ -78,11 +78,15 @@ prometheus:
               storage: 20Gi
 ```
 
+Update (2026-12-09): the TSDB has since moved off the NVMe. It now sits on a static NFS volume on the archive HDD (storage class `nfs-hdd`), which cuts several GB of NVMe writes per day. Retention and the size cap are unchanged.
+
 `retentionSize` sits on top of the time-based retention. Persisted blocks, the WAL, and memory-mapped head chunks all count toward it, and when the total goes over, Prometheus deletes the oldest blocks regardless of `retention`. Deletion happens block by block, so usage can sit a bit above the cap. Leave headroom on the volume. Also note that `nfs-subdir-external-provisioner` does not enforce the PVC size; the `20Gi` request is a label, and the real limit is the free space on the NFS export.
 
 In practice the size cap is now the limit that matters. Over the last 30 days, size-based retention deleted blocks nine times and time-based retention deleted none. The oldest sample in the TSDB is 21 days old, not 30. Blocks take about 10.9GB and the WAL about 0.2GB. If I wanted the full 30 days back, the lever would be fewer series (dropping unused kubelet and API server histogram buckets with `metricRelabelings`), not a bigger cap.
 
-WAL compression is not set in my values. It has been on by default since Prometheus 2.20, and this cluster runs Prometheus 3.12. If you do set it explicitly, `walCompression` in the Prometheus Operator CRD is a boolean (`walCompression: true`), not a string like `enabled`.
+Update (2026-12-09): I've since pulled that lever. Dropping the control-plane series the kubelet scrape duplicates, plus six unused API server histogram families, brought the head down to about 146,000 series, and the oldest data is back to 27 days.
+
+WAL compression is not set in my values. It has been on by default since Prometheus 2.20, and this cluster runs Prometheus 3.16. If you do set it explicitly, `walCompression` in the Prometheus Operator CRD is a boolean (`walCompression: true`), not a string like `enabled`.
 
 ## Resources and Placement
 

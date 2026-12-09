@@ -18,7 +18,9 @@ so the manifests below now show `nfs-client`. Garage's storage has changed sever
 `garage-data` moved to a static NFS PV on the archive HDD on 2026-06-25, and on 2026-08-21 the metadata
 switched to LMDB on a dedicated disk. At the time of writing the cluster ran `db_engine = "sqlite"`;
 the config below shows `lmdb`, which is Garage's default and what the cluster runs now. The
-Velero side (schedule, file-system backup, restore) is unchanged.
+Velero side has changed too: local backups are kept for 7 days instead of 30 since 2026-06-27,
+the schedule runs at 05:00 UTC since 2026-07-07, and the repo now pins Velero v1.18.4 (chart
+12.2.5) with the AWS plugin v1.14.4. File-system backup and restore work as described below.
 
 Every Kubernetes cluster needs a backup strategy. For a homelab on bare metal, here a [BMAX Mini PC\*](/go/4bv3yF1) with NFS-backed storage, the options are limited. `etcd` snapshots cover cluster state but not persistent volumes. MinIO is the standard S3 target for Velero, but it is large, opinionated, and overkill for a single-node homelab.
 
@@ -104,7 +106,7 @@ data:
     root_domain  = ".s3.yourdomain.com"
 
     [admin]
-    admin_bind_addr = "[::]:3903"
+    api_bind_addr    = "[::]:3903"
     admin_token_file = "/etc/garage/secrets/admin_token"
 ```
 
@@ -202,7 +204,7 @@ spec:
     app: garage
 ```
 
-`GARAGE_CONFIG_FILE` is the variable Garage reads for the config path, and `/etc/garage.toml` is also its default. The manifest in my repo sets `GARAGE_CONFIG` instead, which Garage ignores; it works only because the ConfigMap is mounted at the default path anyway.
+`GARAGE_CONFIG_FILE` is the variable Garage reads for the config path, and `/etc/garage.toml` is also its default. Until 2026-11-25 the manifest in my repo set `GARAGE_CONFIG` instead, which Garage ignores; it worked only because the ConfigMap is mounted at the default path anyway.
 
 <NewsletterCTA />
 
@@ -401,7 +403,7 @@ For a homelab Velero target, Garage does everything Velero needs from MinIO with
 
 ---
 
-With this setup, a complete cluster rebuild from scratch (fresh k3s install, ArgoCD, then `velero restore`) takes under 30 minutes. That rebuild is the practical test of whether your backup strategy works. I [ran that exact test](/blog/backup-restore-test-never-verified-network-conflict/) against a scratch VM and found a network conflict the documentation never mentioned. A `Completed` status in `velero backup get` proves nothing on its own either: [my daily backup reported success for weeks without ever containing PVC data](/blog/velero-backup-false-positive-no-data/).
+A complete cluster rebuild from scratch (fresh k3s install, ArgoCD, then `velero restore`) is the practical test of whether your backup strategy works. Restore tests pay off even at a smaller scale: [restoring a PBS backup to a scratch container](/blog/backup-restore-test-never-verified-network-conflict/) turned up a network conflict the documentation never mentioned. A `Completed` status in `velero backup get` proves nothing on its own either: [my daily backup reported success for weeks without ever containing PVC data](/blog/velero-backup-false-positive-no-data/).
 
 Backup-first is the default posture on Azure too: Azure Backup, geo-redundant storage, and immutable blob policies exist because the same failure modes you see in a homelab scale to enterprise data.
 

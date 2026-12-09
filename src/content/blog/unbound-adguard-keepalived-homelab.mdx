@@ -2,7 +2,7 @@
 title: "HA DNS for Homelab: Unbound + AdGuard Home + Keepalived on Raspberry Pi"
 description: "A two-node recursive DNS stack on Raspberry Pi with ad filtering, automatic config sync, and transparent failover, fully managed with Ansible."
 date: "2026-06-27"
-updated: "2026-11-25"
+updated: "2026-12-09"
 tags: ["Homelab", "Networking", "DNS"]
 ---
 
@@ -80,7 +80,7 @@ Unbound runs in Docker on each Pi. The Ansible role deploys the Compose stack an
     content: |
       services:
         unbound:
-          image: klutchell/unbound:1.26.1@sha256:9a3939ca33d6d3b42b81a70391bb8e43f0a08d2bd7a3fdffb43d427493345c36
+          image: klutchell/unbound:v1.26.2@sha256:8443262fa41fd22c18c6d98c25b350076fec05eb57bd1583f0f3bb7098419e47
           container_name: unbound
           restart: unless-stopped
           mem_limit: 256m
@@ -99,7 +99,7 @@ Unbound runs in Docker on each Pi. The Ansible role deploys the Compose stack an
             - /opt/unbound/conf/root.hints:/etc/unbound/root.hints
 
         autoheal:
-          image: willfarrell/autoheal:latest@sha256:a7ecfb0f179d50c2b5c008726fedf8c939eace5bd5faa95b48f20976f869e17a
+          image: willfarrell/autoheal:latest@sha256:3233da4c7c8e200011ef8cb2557d64dd643d21c870f88c745e57b95f5001c503
           container_name: autoheal
           restart: always
           mem_limit: 64m
@@ -120,14 +120,16 @@ Unbound runs in Docker on each Pi. The Ansible role deploys the Compose stack an
     value: "{{ item.value }}"
     state: present
     sysctl_set: true
+    # Debian 13 no longer reads /etc/sysctl.conf at boot.
+    sysctl_file: /etc/sysctl.d/99-unbound-buffers.conf
   loop:
-    - { name: "net.core.rmem_max", value: "4194304" }
-    - { name: "net.core.wmem_max", value: "4194304" }
+    - {name: "net.core.rmem_max", value: "4194304"}
+    - {name: "net.core.wmem_max", value: "4194304"}
 ```
 
 **Port 5335:** Unbound listens on 53 inside the container, but Docker publishes it on host port 5335. Port 53 on the host belongs to AdGuard Home, which forwards to `127.0.0.1:5335`. The healthcheck runs inside the container, so it queries `127.0.0.1` on the default port 53. Pointing it at 5335 from inside the container fails every time, and autoheal would restart a healthy Unbound in a loop.
 
-**Autoheal** watches for containers with the `autoheal=true` label and restarts them when their healthcheck fails. DNS downtime on a Pi is silent and annoying; autoheal catches it without me. A separate cron script on each Pi (`dns-healthcheck.sh` in the `rpi_optimize` role) queries AdGuard on 53 and Unbound on 5335 from the host and posts to Discord on a state change, with no dependency on the k3s monitoring stack.
+**Autoheal** watches for containers with the `autoheal=true` label and restarts them when their healthcheck fails. DNS downtime on a Pi is silent and annoying; autoheal catches it without me. A separate systemd timer on each Pi runs `dns-healthcheck.sh` (from the `rpi_optimize` role) every two minutes; it queries AdGuard on 53 and Unbound on 5335 from the host and posts to Discord on a state change, with no dependency on the k3s monitoring stack.
 
 Images are pinned by digest, so a rebuild pulls exactly what was tested, not whatever `latest` points to that day.
 
@@ -240,7 +242,7 @@ AdGuard runs in `network_mode: host` so it can bind to port 53 directly on the P
     content: |
       services:
         adguardhome:
-          image: adguard/adguardhome:v0.107.80@sha256:e2e1b48c832f7705be915873f95de0d5114de573736441d7f2923a8a6293027c
+          image: adguard/adguardhome:v1.0.2@sha256:bf07bd1fcdc47c4b5878897442d77ff8ed103de9cbe65c6b1d868829bf86d152
           container_name: adguardhome
           restart: always
           network_mode: host
@@ -271,7 +273,7 @@ dns:
   cache_optimistic: true
 ```
 
-Each Pi's AdGuard talks only to the Unbound on the same Pi. All queries that pass AdGuard's blocklists go to Unbound for recursive resolution. The template exists because AdGuard migrates its config schema on upgrades and changes made in the UI never make it back into the repo; it was rebuilt from the live config after that drift had already lost three DNS rewrites.
+Each Pi's AdGuard talks only to the Unbound on the same Pi. All queries that pass AdGuard's blocklists go to Unbound for recursive resolution. The template exists because AdGuard migrates its config schema on upgrades and changes made in the UI never make it back into the repo; it was rebuilt from the live config in June 2026, after it turned out that three DNS rewrites existed only in the live config and would have been gone after a rebuild from the repo.
 
 <NewsletterCTA />
 
@@ -289,7 +291,7 @@ AdGuard doesn't natively replicate configuration between instances. The role use
         content: |
           services:
             adguardhome-sync:
-              image: ghcr.io/bakito/adguardhome-sync:latest@sha256:157e509baeef66cd400dae96c955a1e97312670e0285a92ebe2c3465b3e22e67
+              image: ghcr.io/bakito/adguardhome-sync:latest@sha256:825786a2ff8fa70cbcb54dff7d4b7e1d40295c94175035e961ce0fc6a71441ed
               container_name: adguardhome-sync
               restart: unless-stopped
               mem_limit: 128m
@@ -311,6 +313,21 @@ Keepalived uses VRRP to maintain a shared Virtual IP across both nodes:
 
 ```
 # ansible/roles/keepalived/templates/keepalived.conf.j2
+global_defs {
+    enable_script_security
+    script_user root
+}
+
+# Priorities are 150/100, so a failing check (-60) hands the VIP to the peer.
+vrrp_script chk_dns {
+    script "/etc/keepalived/check_dns.sh"
+    interval 3
+    timeout 3
+    fall 2
+    rise 2
+    weight -60
+}
+
 vrrp_instance VI_1 {
     state {{ "MASTER" if inventory_hostname == 'rpi-srv-01' else "BACKUP" }}
     interface eth0
@@ -323,6 +340,10 @@ vrrp_instance VI_1 {
         auth_pass {{ keepalived_auth_pass }}
     }
 
+    track_script {
+        chk_dns
+    }
+
     virtual_ipaddress {
         10.0.20.5/24
     }
@@ -330,6 +351,19 @@ vrrp_instance VI_1 {
 ```
 
 The primary node (`rpi-srv-01`) has priority 150, the backup has 100. As long as the primary is up, it holds the VIP. If it stops sending VRRP advertisements, the backup promotes itself after the master-down interval (three advertisement intervals plus a small skew, about 3.6 seconds with `advert_int 1` and priority 100) and takes over the IP.
+
+A Pi can also be up and still not answer DNS, for example when the AdGuard or Unbound container hangs. Keepalived alone would keep the VIP on that node, because VRRP only checks that the peer is alive. The `chk_dns` script closes that gap. It runs every 3 seconds and queries AdGuard on 53 and Unbound on 5335 on the local node:
+
+```sh
+#!/bin/sh
+# ansible/roles/keepalived/templates/check_dns.sh.j2
+# dig exits 0 on SERVFAIL, so the status line decides.
+dig +time=1 +tries=1 @127.0.0.1 -p 53 photos.woitzik.dev | grep -q "status: NOERROR" || exit 1
+dig +time=1 +tries=1 @127.0.0.1 -p 5335 . NS | grep -q "status: NOERROR" || exit 1
+exit 0
+```
+
+After two failed runs (`fall 2`) the node's priority drops by 60, from 150 to 90, which is below the backup's 100, so the backup takes the VIP. After two good runs (`rise 2`) the primary is back at 150 and reclaims it.
 
 VRRP advertisements are multicast to `224.0.0.18` (IP protocol 112). Both Pis sit on the same VLAN, so the router's forward chain never sees them, but anything that filters on that segment has to let them through: host firewalls on the Pis, or bridge filtering on the switch (a [MikroTik\*](/go/4w08b21) with `use-ip-firewall` enabled on the bridge, for example). If the advertisements are dropped, both nodes claim the VIP at once.
 
@@ -342,10 +376,20 @@ The Ansible task:
     name: keepalived
     state: present
 
+- name: Deploy the DNS health check that moves the VIP
+  ansible.builtin.template:
+    src: check_dns.sh.j2
+    dest: /etc/keepalived/check_dns.sh
+    owner: root
+    group: root
+    mode: "0755"
+  notify: Restart Keepalived
+
 - name: Deploy Keepalived configuration from template
   ansible.builtin.template:
     src: keepalived.conf.j2
     dest: /etc/keepalived/keepalived.conf
+    mode: "0644"
   notify: Restart Keepalived
 
 - name: Ensure Keepalived service is started and enabled
@@ -414,7 +458,7 @@ Restart Keepalived on the primary and it reclaims the VIP automatically.
 
 - All devices point to `10.0.20.5`, a single address that never changes
 - AdGuard filters queries (blocklists, custom rules), then Unbound resolves them recursively
-- If the primary Pi goes down, the backup takes over the VIP in about 4 seconds
+- If the primary Pi goes down, the backup takes over the VIP in about 4 seconds; if only its AdGuard or Unbound stops answering, the DNS check moves the VIP after two failed runs
 - Filter lists and config sync to the replica every 15 minutes
 - The sysctl task raises the kernel's socket buffer limit to 4 MB, so Unbound's `so-rcvbuf: 4m` and `so-sndbuf: 4m` actually take effect
 - DNSSEC validation is configured with the image's root trust anchor, with `fritz.box` marked insecure (see above)

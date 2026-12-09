@@ -12,7 +12,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 HashiCorp Vault auto-unseal needs an external key provider. Vault OSS supports cloud KMS seals (AWS KMS, Azure Key Vault, GCP Cloud KMS) and the Transit seal backed by another Vault; HSM seals are Enterprise-only. With none of those available, Vault falls back to Shamir unseal keys, and every time a Vault pod restarts (node failure, OOMKill, Kubernetes rescheduling) someone has to unseal it by hand with `vault operator unseal`.
 
-On a homelab cluster where Vault backs ExternalSecrets for 25+ services, a sealed Vault means every ExternalSecret refresh fails. [Authelia](/blog/k3s-authelia-proxmox-homelab/) can't start (no hmac-secret), Open WebUI can't start (no WEBUI_SECRET_KEY), and half the cluster sits in init-container loops waiting for secrets that Vault can't provide.
+On a homelab cluster where Vault backs ExternalSecrets for 25+ services, a sealed Vault means every ExternalSecret refresh fails. [Authelia](/blog/k3s-authelia-proxmox-homelab/) can't start (no hmac-secret), Open WebUI can't start (no WEBUI_SECRET_KEY), and Paperless's Postgres waits for a database password that Vault can't provide.
 
 My fix is a polling sidecar that unseals Vault OSS without a KMS. It collapses a security boundary, and for a homelab that is the right trade-off.
 
@@ -42,7 +42,7 @@ spec:
       serviceAccountName: vault-unseal
       containers:
         - name: unseal
-          image: hashicorp/vault:2.2.0  # digest-pinned in the repo
+          image: hashicorp/vault:2.2.2  # digest-pinned in the repo
           command:
             - sh
             - -c
@@ -125,7 +125,7 @@ Vault sealed
 
 The chain reaction is invisible until you check pod logs and see `secret "authelia-secrets" not found` or `connection refused` to Postgres (because the password never synced from Vault).
 
-Before the sidecar, I'd come back to a sealed Vault after a node restart and spend 15 minutes manually unsealing with the key shares while half the cluster sat in CrashLoopBackOff. The sidecar turned a 15-minute manual operation into a 5-second automatic one.
+Before the sidecar, I'd come back to a sealed Vault after a node restart and spend 15 minutes manually unsealing with the key shares while Authelia and Paperless's Postgres sat in CrashLoopBackOff. The sidecar turned a 15-minute manual operation into a 5-second automatic one.
 
 ## The Network Policy
 

@@ -22,7 +22,7 @@ kubectl get networkpolicy -n vault
 # No resources found in vault namespace
 ```
 
-Every other sensitive namespace had at least a basic ingress policy. Vault had nothing. The service that every `ExternalSecret` in the cluster resolves secrets from was wide open at the network layer.
+Vault was not the only namespace without a policy (`database` and `cnpg-system` had none either, and got theirs in a later change), but it was the one that mattered most. The service that every `ExternalSecret` in the cluster resolves secrets from was wide open at the network layer.
 
 ### The Blast Radius
 
@@ -30,21 +30,11 @@ The blast radius of a Vault compromise is the entire cluster. Every `ExternalSec
 
 ## Mapping the Real Traffic Pattern
 
-Before writing any policy, I mapped who actually talks to Vault:
-
-```bash
-# Who's calling Vault right now? (needs a file audit device;
-# the path is whatever file_path it was enabled with)
-kubectl exec -n vault vault-0 -- \
-  cat /vault/audit/audit.log | \
-  jq -r 'select(.type == "request") | .request.remote_address' | \
-  sort | uniq -c | sort -rn
-```
-
-The result was simpler than expected:
+Before writing any policy, I mapped who actually talks to Vault. The result was simpler than expected:
 
 - **external-secrets namespace:** the External Secrets Operator's central controller calls Vault via the `ClusterSecretStore`
 - **vault namespace:** `vault-unseal` and `vault-0` (same-namespace communication)
+- **Nothing else:** no ServiceMonitor scrapes Vault, and no Ingress route exposes it
 
 No other pod in the cluster calls Vault directly. ESO resolves centrally and writes plain Kubernetes Secrets into each app's namespace. So the policy only needs to allow cross-namespace access from `external-secrets`, not from every app namespace.
 
@@ -153,7 +143,7 @@ kubectl get applications -A -o json | \
 
 These files had `kubectl.kubernetes.io/last-applied-configuration` annotations: they had been applied by hand at some point and never reconciled against git since. Real drift had already happened:
 
-- `network-policies.yml` still excluded Atlantis from `allow-intra-namespace` even though Atlantis moved to its own LXC months ago
+- `network-policies.yml` still excluded Atlantis from `allow-intra-namespace` even though Atlantis had already moved off k3s
 - A stale `allow-atlantis-ingress` policy matched zero live pods: dead code, never pruned
 
 ### The Fix: Self-Watching Application
@@ -220,7 +210,7 @@ done
 
 ## Lessons
 
-**1. Network policies should be based on real traffic patterns, not assumptions.** I didn't guess which pods talk to Vault; I checked the audit log. The result was narrower than expected: only `external-secrets` needs cross-namespace access.
+**1. Network policies should be based on real traffic patterns, not assumptions.** I didn't guess which pods talk to Vault; I mapped the callers first. The result was narrower than expected: only `external-secrets` needs cross-namespace access.
 
 **2. Test policies live before committing.** Delete a Secret, confirm ESO recreates it. Run a test pod, confirm it's blocked. This catches both over-permissive and over-restrictive policies.
 

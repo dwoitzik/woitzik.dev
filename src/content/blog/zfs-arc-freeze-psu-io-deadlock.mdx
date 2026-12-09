@@ -50,7 +50,7 @@ The host doesn't panic. It just stops responding to anything that touches disk.
 
 ### Fix 1: Disk I/O Isolation
 
-The k3s VMs and the ZFS pool were sharing the same NVMe, and host-side page caching of VM disk I/O added to the contention. I moved the k3s VM disks to `cache=none` + `aio=native`:
+The k3s VMs and the ZFS pool were sharing the same NVMe, and host-side page caching of VM disk I/O added to the contention. This one landed a week after the freezes (2026-07-01), from a related incident on the same disk: etcd's WAL `fdatasync` calls stalling for seconds and crash-looping k3s. After `cache=writeback` and `cache=unsafe` both failed there, I moved the k3s VM disks to `cache=none` + `aio=native`:
 
 ```hcl
 # terraform/stacks/proxmox/vm.tf (bpg/proxmox provider)
@@ -109,7 +109,7 @@ The root cause was hardware. But the software (ZFS 2.4.1) turned a power deliver
 
 First lesson: when debugging host-level freezes, check the physical layer (PSU capacity, thermal throttling, NVMe heat) before digging into kernel logs and ZFS tuning parameters. Second lesson: ZFS is excellent for data integrity, but its complexity leaves edge cases where a minor hardware issue becomes a major software deadlock.
 
-After these four changes, plus dropping the BIOS TDP from 54W to 25W, the host has been stable through sustained load tests. (Weeks later, `ryzenadj -i` showed the BIOS slider isn't enforced on this board: with 25W set, the SMU still reported a 35W STAPM limit. Power limits are now applied at boot with `ryzenadj` instead.) The PSU is still marginal, and the proper fix is a higher-capacity unit. Until then, the software mitigations keep the hardware weakness from cascading into a deadlock.
+The first round of changes (ZFS upgrade, ARC and dirty-data caps, txg timeout, plus dropping the BIOS TDP from 54W to 25W) was not the end of it. Two days later, a CPU-only inference test with an 18GB model froze the host again and needed another power cycle; the AI container got a CPU cap after that, and the disk cache change above followed a week later. (Weeks after that, `ryzenadj -i` showed the BIOS slider isn't enforced on this board: with 25W set, the SMU still reported a 35W STAPM limit. Power limits are now applied at boot with `ryzenadj` instead.) The PSU is still marginal, and the proper fix is a higher-capacity unit. Until then, the software mitigations keep the hardware weakness from cascading into a deadlock.
 
 ---
 

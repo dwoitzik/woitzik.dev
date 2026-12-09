@@ -13,7 +13,7 @@ My Proxmox host was writing about 16 MB/s to its only NVMe, around the clock, an
 
 ## The Hardware Constraint
 
-Everything in my homelab runs on one Proxmox host with one DRAM-less consumer NVMe (ADR-034). There is no second disk to move noisy jobs onto. Every VM, every LXC and every container shares the same device, so one component with a write habit becomes everyone's latency problem. I've hit this before with a [boot storm that pushed the load average to 147](/blog/staggered-vm-boot-load-average-147/).
+Everything in my homelab runs on one Proxmox host with one DRAM-less consumer NVMe (ADR-034). Every VM disk and every LXC root disk sits on that device, and with them every container in k3s. The only other storage is USB-attached and slow, a single HDD for backups and archive data, so one component with a write habit becomes everyone's latency problem. I've hit this before with a [boot storm that pushed the load average to 147](/blog/staggered-vm-boot-load-average-147/).
 
 ## Finding the Second Writer
 
@@ -57,7 +57,7 @@ On 2026-10-09 (#863) I re-enabled it with one replica, reasoning that concurrenc
 
 `OPERATOR_CONCURRENT_SCAN_JOBS_LIMIT=1` caps how many scan jobs run at the same time. It says nothing about how much I/O each job does. A single job still downloads a DB and extracts image layers, and a job that fails and retries does it again. Lowering the limit spread the same work over more time. It never limited the total, and with a retry loop the total has no ceiling.
 
-Scanning on a schedule instead of on every workload change would have helped, but in 0.33.0 that is an open upstream feature request (aquasecurity/trivy-operator#1696 and #744), not an option. Concurrency was the only knob, and the wrong one.
+Scanning on a schedule instead of on every workload change would have helped, but Trivy Operator doesn't offer that. Its only time-based setting is the report TTL (24 hours by default), which deletes reports so they get rescanned, on top of the scans triggered by workload changes. The upstream requests for scheduled scans (aquasecurity/trivy-operator#1696 and #744) were closed with a pointer to that TTL. Concurrency was the only knob that could lower the load, and the wrong one.
 
 ## The Fix (#909, ADR-057)
 

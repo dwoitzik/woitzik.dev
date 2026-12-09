@@ -140,6 +140,8 @@ Applied live, unattended-upgrades installed 74 packages on both Pi nodes: Docker
 
 Letting unattended-upgrades touch Docker has a cost. A Docker Engine or containerd update restarts the daemon, which stops every container on that node, including AdGuard and Unbound. The Keepalived VIP moves to the other Pi, so DNS stays up, but the containers on the updating node still restart. I accept that over a container runtime that sits behind on published security fixes.
 
+*Update (2026-12-09): I reversed this trade-off. On November 17 a docker-ce upgrade on one Pi restarted AdGuard and Unbound in the morning, and with the randomized apt timer both Pis could have restarted in the same window. Docker packages are now on the unattended-upgrades blacklist on the Pis and only change with a planned role run, one Pi at a time. Their upgrade timers run at fixed, separate times. Security updates for everything else still install automatically.*
+
 Kernel and firmware updates still need a reboot. unattended-upgrades installs them and writes `/var/run/reboot-required`, but `Automatic-Reboot` stays off. An unattended reboot of the DNS and proxy nodes is not something I want, so reboots remain a deliberate, announced step. That fits the split I described in [what auto-updates and what needs a human](/blog/operating-model-auto-update-human/).
 
 The k3s cluster is not covered by any of this. k3s ships its own containerd inside the binary, so the packaged `containerd.io` version says nothing about it. Its containerd is fixed only by a k3s upgrade, which is a separate job with a larger blast radius than a package update.

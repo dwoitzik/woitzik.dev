@@ -22,7 +22,9 @@ That fires when a service is completely down for two minutes. It won't fire when
 
 Burn-rate alerting works differently. Instead of alerting on current state, it alerts on **how fast you're spending your error budget**. Over a 30-day SLO window, a 30x burn rate exhausts the whole month's budget in one day. A 6x burn rate leaves about five days. Both need action, but different kinds.
 
-This is the implementation running on my bare-metal k3s cluster ([BMAX Mini PC\*](/go/4bv3yF1) with 64GB), based directly on the multi-window multi-burn-rate approach from the [Google SRE Workbook](https://sre.google/workbook/alerting-on-slos/). I also track server power draw via a [Tapo P110\*](/go/3STKPwD): useful for correlating outages with power events.
+This is the implementation I ran on my k3s cluster (three VMs on a [BMAX Mini PC\*](/go/4bv3yF1) with 64GB) from June to November 2026, based directly on the multi-window multi-burn-rate approach from the [Google SRE Workbook](https://sre.google/workbook/alerting-on-slos/). I also track server power draw via a [Tapo P110\*](/go/3STKPwD): useful for correlating outages with power events.
+
+Update (2026-12-09): since 2026-11-25 the rules use the Workbook's own windows instead of the 2h/1h and 6h/30m pairs below. The fast burn pages at 14.4x on 1h and 5m with `for: 10m`, the slow burn pages at 6x on 6h and 30m with `for: 1h`, and a new 1x ticket alert watches 3d and 6h. With one probe per minute, a single failed probe is already 1.7% over an hour, so the `for:` clauses are what keep one bad probe from paging. Replayed over the previous 30 days, the new set produced about as many pages as the old one (around 9 against around 10). The rules also only average the `blackbox-*` probe jobs now. The math in this post still holds; only the windows and thresholds changed.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -176,11 +178,12 @@ The labels must match the `ruleSelector` on your `Prometheus` resource. With kub
 
 ## What the Error Budget Dashboard Shows
 
-The complementary Grafana dashboard (`slo-dashboard.yml`) renders three panels:
+The complementary Grafana dashboard (`slo-dashboard.yml`) renders four panels:
 
-1. **Availability over time:** `job_instance:probe_success:rate5m` across all probed services
-2. **Error budget remaining:** `100 * (1 - (1 - avg_over_time(probe_success[30d])) / (1 - 0.999))`, the share of the 0.1% budget left over 30 days. `probe_success` is a gauge, so this uses `avg_over_time`; `rate()` only makes sense on counters.
-3. **Burn rate:** `(1 - job_instance:probe_success:rate1h) / (1 - 0.999)`, drawn against flat lines at 6x and 30x
+1. **Probe success rate:** `avg_over_time(probe_success[5m])` per probed service
+2. **Current availability:** the 24h recording rule per service
+3. **Error budget remaining:** `100 * (1 - (1 - avg_over_time(probe_success[30d])) / (1 - 0.999))`, the share of the 0.1% budget left over 30 days. `probe_success` is a gauge, so this uses `avg_over_time`; `rate()` only makes sense on counters.
+4. **Burn rate:** `(1 - job_instance:probe_success:rate1h) / (1 - 0.999)`, drawn against flat lines at 6x and 30x
 
 The budget panel is the most useful. When it drops steeply, something is spending budget faster than the steady rate the SLO allows. That's a signal even before an alert fires.
 

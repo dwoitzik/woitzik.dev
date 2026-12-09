@@ -2,7 +2,7 @@
 title: "Traefik Rate Limiting That Actually Works on k3s"
 description: "Traefik's RateLimit middleware on k3s and the source criterion that decides whether it works. Why my Immich limit put every visitor into one bucket."
 date: "2026-10-29"
-updated: "2026-11-04"
+updated: "2026-12-09"
 tags: ["Kubernetes", "Traefik", "Security", "Homelab"]
 ---
 
@@ -13,6 +13,8 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 Opening my Immich photo library, I got "error loading dynamically imported module" and an HTTP 500 that went away on refresh. Traefik's access log showed the cause: the route's RateLimit middleware was answering `429`, and every rejected request carried the same client address. All visitors shared one 50-requests-per-second bucket, and a single Immich page load, which fetches dozens of JavaScript chunks, could use it up. A rate limit is only as good as its idea of who the client is. This runs on a [BMAX Mini PC*](/go/4bv3yF1) with 20+ services behind Traefik, so that question matters for every route, not just this one.
 
 > **Update (November 2026):** An earlier version of this post opened with a Grafana scrape storm and claimed that switching to `Cf-Connecting-Ip` fixed per-client bucketing behind the Cloudflare Tunnel. Both were wrong. The real incident is the Immich one above. Re-checking live: the public tunnel routes for Immich and Jellyfin go straight to the backends and never pass through Traefik, so these middlewares only see LAN and VPN traffic. That traffic carries no `Cf-Connecting-Ip` header, and the shared address in the log (`10.42.2.0`) is a k3s node's pod-network address from source NAT, not the cloudflared pod. The post now describes what the middleware actually does in this setup.
+
+> **Update (2026-12-09):** The setup has changed since. On 2026-11-11 the tunnel routes for `photos` and `media` were switched to go through Traefik, so the CrowdSec bouncer and these rate limits now apply to public traffic, and `Cf-Connecting-Ip` gives each public visitor its own bucket. On 2026-12-05 the Traefik Service moved to `externalTrafficPolicy: Local`. Since 2026-11-15 Prometheus scrapes Traefik. LAN and VPN requests still carry no Cloudflare header, so they still share one bucket per route. The sections below say where each of these applies.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -46,19 +48,19 @@ Immich has no Authelia in front of it, because the mobile app authenticates with
 
 `sourceCriterion` accepts exactly one of `ipStrategy`, `requestHeaderName`, or `requestHost`. Each one fails differently.
 
-**No criterion** means Traefik uses the request's remote address. If anything proxies or source-NATs traffic before it reaches Traefik, that address belongs to the proxy or the node, and every client lands in the same bucket. That is what happens on my cluster: the Traefik Service uses `externalTrafficPolicy: Cluster`, so LAN clients arrive with a node's pod-network address (`10.42.2.0`, `10.42.0.1`) instead of their own IP.
+**No criterion** means Traefik uses the request's remote address. If anything proxies or source-NATs traffic before it reaches Traefik, that address belongs to the proxy or the node, and every client lands in the same bucket. That is what happened on my cluster until December 2026: the Traefik Service used `externalTrafficPolicy: Cluster`, so LAN clients arrived with a node's pod-network address (`10.42.2.0`, `10.42.0.1`) instead of their own IP.
 
 **`ipStrategy`** reads the client from `X-Forwarded-For`. With `depth: 1` it takes the rightmost entry, which is correct when exactly one trusted proxy sits in front of Traefik and appends the header. If the header has fewer entries than `depth`, the client IP is empty. If nothing trusted in front of Traefik sets the header, clients can spoof it.
 
-**`requestHeaderName`** buckets by the value of a header. When the header is missing, Traefik's extractor returns an empty string and no error, so every request without the header shares one bucket. `Cf-Connecting-Ip` is the right header when Cloudflare's tunnel actually delivers requests to Traefik. In my setup it doesn't: `photos` and `media` are routed from the tunnel directly to the Immich Service and the Jellyfin LXC. The only traffic these middlewares see is LAN and VPN traffic, which has no Cloudflare header. Effectively, both limits are one shared bucket per route.
+**`requestHeaderName`** buckets by the value of a header. When the header is missing, Traefik's extractor returns an empty string and no error, so every request without the header shares one bucket. `Cf-Connecting-Ip` is the right header when Cloudflare's tunnel actually delivers requests to Traefik. In my setup it didn't until 2026-11-11: `photos` and `media` were routed from the tunnel directly to the Immich Service and the Jellyfin LXC, so the only traffic these middlewares saw was LAN and VPN traffic, which has no Cloudflare header. Now the tunnel goes through Traefik and public visitors are bucketed per client. LAN and VPN traffic still arrives without the header, so all of it shares one bucket per route.
 
 **`requestHost`** buckets by Host header, so each hostname gets one shared budget regardless of client. That caps total load on a service, which is a legitimate goal, but it is not per-client protection.
 
 ## Getting Real Client IPs
 
-For a per-client limit on the LAN path, Traefik has to see the real source address. On Kubernetes, `externalTrafficPolicy: Local` on the Traefik LoadBalancer Service preserves the client IP, at the cost of only nodes that run a Traefik pod accepting traffic for it. With that in place, the default remote-address criterion works and no header is needed.
+For a per-client limit on the LAN path, Traefik has to see the real source address. On Kubernetes, `externalTrafficPolicy: Local` on the Traefik LoadBalancer Service preserves the client IP, at the cost of only nodes that run a Traefik pod accepting traffic for it. With that in place, the default remote-address criterion works and no header is needed, as long as nothing in front of the cluster rewrites the source. My Traefik Service has used `Local` since December 2026, but the MikroTik masquerades traffic from other VLANs and the Fritz!Box LAN, so those clients still all arrive as the router's address.
 
-For the public path, the middleware has to be on the path at all. Cloudflare's WAF and DDoS protection in front of the tunnel are the current public-side control here. Routing the tunnel through Traefik would let the middleware apply publicly and make `Cf-Connecting-Ip` meaningful, but that changes how the tunnel is wired and hasn't been done yet.
+For the public path, the middleware has to be on the path at all. Cloudflare's WAF and DDoS protection in front of the tunnel are the current public-side control here. Since 2026-11-11 the tunnel also runs through Traefik, which lets the middleware apply publicly and makes `Cf-Connecting-Ip` meaningful.
 
 ## The 429 Response
 
@@ -66,7 +68,7 @@ When a request exceeds the limit, Traefik returns `429 Too Many Requests` with a
 
 ## Finding Rejections
 
-My Traefik isn't scraped by [the monitoring stack](/blog/kube-prometheus-loki-grafana-k3s/) yet, so the access log is where rejections show up. With JSON access logs enabled, this lists the hosts and client addresses that were rate limited:
+When this post was first written, Traefik wasn't scraped by [the monitoring stack](/blog/kube-prometheus-loki-grafana-k3s/), so the access log was where rejections showed up. With JSON access logs enabled, this lists the hosts and client addresses that were rate limited:
 
 ```bash
 kubectl -n kube-system logs deploy/traefik --since=24h \

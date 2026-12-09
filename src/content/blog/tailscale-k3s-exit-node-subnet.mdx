@@ -74,7 +74,9 @@ If you add more users later, this is where least privilege starts: replace `*:*`
 
 ## NAT Traversal
 
-The cluster sits behind two layers of NAT: the RB5009, and upstream of it a [FritzBox*](/go/4f5WDEI) (a 6591 Cable) on the WAN side. Tailscale handles this without port forwarding. Clients use STUN to discover their public endpoints and try a direct WireGuard path; when no direct path is possible, traffic falls back to a DERP relay. I don't run my own DERP server; Headscale hands clients Tailscale's public DERP map. Relayed traffic still works, just with higher latency, and `tailscale status` shows which path a peer is using.
+The cluster sits behind two layers of NAT: the RB5009, and upstream of it a [FritzBox*](/go/4f5WDEI) (a 6591 Cable) on the WAN side. Clients use STUN to discover their public endpoints and try a direct WireGuard path; when no direct path is possible, traffic falls back to a DERP relay. I don't run my own DERP server; Headscale hands clients Tailscale's public DERP map. Relayed traffic still works, just with higher latency, and `tailscale status` shows which path a peer is using.
+
+For the router pod, the relay turned out to be the normal case. flannel masquerades pod egress with a random source port per destination, `tailscale netcheck` in the pod reports `MappingVariesByDestIP: true`, and to Tailscale that is a hard NAT. My phone on mobile data never got a direct path to the pod, only DERP. The Pi described below runs Tailscale on the host, gets a stable mapping through the same two routers, and has a UDP 41641 port forward on the FritzBox and the MikroTik, so remote clients reach it directly.
 
 ## The IPv6 Exit-Node Trap
 

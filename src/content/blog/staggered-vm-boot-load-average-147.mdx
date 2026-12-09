@@ -10,9 +10,9 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-After a host reboot, every VM and LXC on the Proxmox host started at the same time. Twelve guests booted at once, all hitting the same NVMe for root filesystem reads, service starts and NFS mounts. The host load average hit 147.
+After a host reboot, every VM and LXC on the Proxmox host started at the same time. Nine guests booted at once: three k3s VMs with 4 vCPUs each and six LXCs. Within four minutes of boot the host load average hit 147.
 
-On Linux, load average counts tasks that are runnable or stuck in uninterruptible I/O wait. On a 16-thread CPU, 147 means that on average about nine tasks were queued for every hardware thread. Every service was slow to start, k3s took minutes to become ready, and DNS didn't resolve for the first 90 seconds because the Raspberry Pi DNS nodes were waiting for services that hadn't booted yet.
+On Linux, load average counts tasks that are runnable or stuck in uninterruptible I/O wait. On the 16 threads of the host's Ryzen 7 5825U, 147 means that on average about nine tasks were queued for every hardware thread. etcd resyncing across all three nodes, ArgoCD reconciling drift across the whole cluster and a cold ZFS ARC all landed at the same moment. The host stopped answering SSH, the API and even ping for several minutes, then recovered on its own, which made it look like a hardware fault.
 
 The fix was boot order, not more hardware.
 
@@ -24,9 +24,9 @@ The fix was boot order, not more hardware.
 
 Without startup ordering, every guest with `onboot=1` starts as soon as the host is up. The host's NVMe serves root filesystem reads for every guest, plus the ZFS txg commits from the NFS server, plus etcd writes from the k3s nodes (the cluster ran three-member embedded etcd at the time).
 
-That's a thundering herd: 12 guests requesting I/O at the same moment, the NVMe queue fills, I/O latency spikes, and services that depend on each other (k3s needs NFS, k3s apps need DNS, DNS needs k3s services) end up waiting on each other in a chain.
+That's a thundering herd: nine guests requesting I/O at the same moment, the NVMe queue fills, I/O latency spikes, and services that depend on each other (k3s needs NFS, k3s apps need DNS, DNS needs k3s services) end up waiting on each other in a chain.
 
-The load doesn't spike and recover; it compounds. Services that miss their start timeout retry and add more work to the queue. The k3s control plane tries to mount NFS volumes, NFS is slow because it's competing with 11 other guests for I/O, k3s retries the mount, and the load climbs further.
+The load doesn't spike and recover; it compounds. Services that miss their start timeout retry and add more work to the queue. The k3s control plane tries to mount NFS volumes, NFS is slow because it's competing with every other guest for I/O, k3s retries the mount, and the load climbs further.
 
 ## The Fix: Staggered Boot Order
 
@@ -79,11 +79,11 @@ The order:
 4. **k3s-13** (order 4): agent. Starts 30s after k3s-12.
 5. **LXCs** (order 5 and 6, 10s apart): everything else, including Docker workloads, the media stack and the DMZ.
 
-The full sequence takes about 3 minutes until everything is online. Before, everything started at once, load hit 147, and it took 5+ minutes to settle.
+Before, everything started at once, load hit 147, and the host was unreachable for several minutes.
 
 ## Why NFS First
 
-NFS is the storage layer. Every k3s PVC (Authelia, Vaultwarden, Paperless, Nextcloud) mounts from the NFS server at `10.0.20.100`. If NFS isn't ready when k3s starts, the mounts fail, the kubelet retries with exponential backoff, and the pods sit in `ContainerCreating` for minutes.
+NFS is the storage layer. Most app PVCs in k3s, Paperless and Nextcloud among them, mount from the NFS server. If NFS isn't ready when k3s starts, the mounts fail, the kubelet retries with exponential backoff, and the pods sit in `ContainerCreating` for minutes.
 
 NFS in turn depends on ZFS, because the export directory lives on the ZFS pool, and the pool needs a few seconds after boot to import and mount. The head start gives ZFS and NFS time to settle before k3s floods them with mount requests.
 
@@ -119,21 +119,13 @@ So `onboot` has to be set by hand after any LXC is recreated:
 pct set <id> -onboot 1
 ```
 
-I found this out the hard way. After recreating a container via Terraform, `onboot` was back at `0`, and the next host reboot skipped that container without a warning. The k3s control plane came up without its NFS mount, and half the cluster sat in CrashLoopBackOff until I noticed.
+I found this out the hard way. During the freeze investigation I had set `onboot` to `0` on every guest on purpose, to debug them one at a time. Terraform never showed that drift, and when the host froze for real, the control-plane VMs, PBS and several LXCs did not come back on their own. `onboot=1` is now set everywhere and re-verified via `pvesh`.
 
 The workaround is a manual `pct set` step in the operations runbook after every LXC creation. Not ideal, but documented and repeatable.
 
 ## Before vs. After
 
-| Metric                 | Before (simultaneous) | After (staggered) |
-| ---------------------- | --------------------- | ----------------- |
-| Peak load average      | 147                   | 12                |
-| Time to k3s ready      | 5+ minutes            | 90 seconds        |
-| Time to DNS functional | 90 seconds            | 30 seconds        |
-| I/O wait %             | 85%                   | 15%               |
-| Failed mount attempts  | 12-15                 | 0                 |
-
-Staggering didn't make the boot slower overall. It spread the I/O over 3 minutes instead of packing it into the first 30 seconds. Individual services start later, but the cluster as a whole is stable sooner because nothing is fighting for I/O. The same host also runs [a memory overcommit guard](/blog/overcommit-guard-python-host-freeze/) for the RAM side: boot order handles the I/O storm, the guard handles memory.
+The one number I logged is the bad one: load 147 within four minutes of boot, with the host unreachable for several minutes. Staggering helped with that boot storm. It did not end the freezes I was chasing that week; see the update at the top. The same host also runs [a memory overcommit guard](/blog/overcommit-guard-python-host-freeze/) for the RAM side: boot order handles the I/O storm, the guard handles memory.
 
 ---
 

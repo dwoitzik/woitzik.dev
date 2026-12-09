@@ -100,6 +100,8 @@ spec:
 
 Only the pods carry those `app` labels, so the StatefulSets, Services and PVC manifests are still in the backup. On restore the databases come up empty from Git and get loaded from the dump.
 
+Update (2026-12-09): all of this was built on Velero 1.14.1. The cluster has since moved to Velero 1.18.4, whose volume policy can also match PVC labels. The Schedule still uses the `labelSelector` above, and the Kopia uploader in 1.18.4 still sets `CompressorName: "none"`.
+
 **3. Dump the databases in a pre-backup hook.** A small `pg-dump` Deployment in `database` and in `apps` idles with a 2Gi `local-path` PVC. Velero runs the dump right before it copies that PVC:
 
 ```yaml
@@ -131,7 +133,7 @@ A dump only replaces the previous file once `pg_restore --list` can read it. A f
 
 A hook instead of a CronJob that runs before 04:00 means the dump happens at exactly the time of the backup that copies it, with no clock coupling. The local schedule runs the same hook, so the Garage tier gets consistent dumps too.
 
-The pod uses the `postgres:18.4-alpine` client, the newest server major in use. pg_dump 18 can dump the 16 (immich), 17 (CNPG) and 18 servers, and the archives need pg_restore 18, so restores run from the same pod.
+The pod uses the `postgres:18.7-alpine` client, the newest server major in use. pg_dump 18 can dump the 16 (immich), 17 (CNPG) and 18 servers, and the archives need pg_restore 18, so restores run from the same pod.
 
 ## Verification
 

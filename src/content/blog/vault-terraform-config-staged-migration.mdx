@@ -1,6 +1,6 @@
 ---
-title: "Vault Configuration Under Terraform: Staged Migration Without Downtime"
-description: "Vault OSS on Kubernetes holds secrets for 25+ services. Moving its policies, auth methods and roles to Terraform in 6 reversible stages, with zero downtime."
+title: "Vault Configuration Under Terraform: Planning a Staged Migration Without Downtime"
+description: "Vault OSS on Kubernetes holds secrets for 25+ services. A plan to move its policies, auth methods and roles to Terraform in 6 reversible stages, with zero downtime."
 date: "2026-10-22"
 updated: "2026-11-25"
 tags: ["Kubernetes", "Vault", "Terraform", "Security", "Homelab"]
@@ -12,9 +12,11 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 Vault is the trust root for every other secret on the cluster. 25+ services depend on [External Secrets Operator](/blog/external-secrets-operator-vault-kubernetes/) syncing from Vault's KV v2 engine, all running on a single [BMAX Mini PC*](/go/4bv3yF1). [Authelia](/blog/k3s-authelia-proxmox-homelab/), databases, ArgoCD notifications and Velero credentials all pull from `secret/<app>/*` paths. Unsealing this Vault after a restart is a separate problem, solved by [the polling sidecar pattern](/blog/vault-auto-unseal-polling-sidecar/). This article only covers what's configured once Vault is up.
 
-Vault's configuration (policies, the Kubernetes auth method, roles) was managed through `vault login` and CLI commands. No version control, no change history, no reproducibility. If someone changed a policy by hand, nobody else knew.
+Vault's configuration (policies, the Kubernetes auth method, roles) is managed through `vault login` and CLI commands. No version control, no change history, no reproducibility. If someone changed a policy by hand, nobody else knew.
 
 The goal: bring Vault's configuration, not its secret values, under Terraform. Staged, low-risk, each stage independently reversible.
+
+**Status (2026-12-09):** This is the plan I wrote on 2026-07-17, and none of its stages has run yet. The repo has no `terraform/stacks/vault/`; the Kubernetes auth config, the ESO role and its policy are still created with the `vault` CLI commands in the disaster-recovery runbook.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -40,9 +42,9 @@ That is the core principle: **Terraform state describes access rules, not the se
 Import existing Vault policies into Terraform. A policy only describes access rules, and importing one changes nothing about how Vault operates.
 
 ```hcl
-resource "vault_policy" "eso" {
-  name   = "eso"
-  policy = file("${path.module}/policies/eso.hcl")
+resource "vault_policy" "external_secrets" {
+  name   = "external-secrets"
+  policy = file("${path.module}/policies/external-secrets.hcl")
 }
 ```
 
@@ -97,12 +99,12 @@ resource "vault_kubernetes_auth_backend_config" "config" {
 Import the roles that map Kubernetes ServiceAccounts to Vault policies. This is the binding between "which pod" and "what it can access."
 
 ```hcl
-resource "vault_kubernetes_auth_backend_role" "eso" {
+resource "vault_kubernetes_auth_backend_role" "external_secrets" {
   backend                          = vault_auth_backend.kubernetes.path
-  role_name                        = "eso"
+  role_name                        = "external-secrets"
   bound_service_account_names      = ["external-secrets"]
   bound_service_account_namespaces = ["external-secrets"]
-  token_policies                   = ["eso"]
+  token_policies                   = ["external-secrets"]
   token_ttl                        = 3600
 }
 ```
@@ -115,15 +117,17 @@ Userpass, OIDC or other auth methods beyond Kubernetes. Only Kubernetes auth is 
 
 ### Stage 6: App Policies (Purely Additive)
 
-Import the per-app policies, one per ESO-managed secret path. Each policy controls exactly which secret path an app's role can read.
+Import the per-app policies, one per ESO-managed secret path, if you have them. Each policy controls exactly which secret path an app's role can read.
 
-**Risk**: Lowest. A policy grants nothing until a role references it.
+My Vault has none: ESO reads every path through the one `external-secrets` policy (`read` on `secret/data/*`, `read` and `list` on `secret/metadata/*`). In a setup like that, this stage is where you would split the policy, and splitting it is a real access change, not an import.
+
+**Risk**: Lowest for importing existing policies. A policy grants nothing until a role references it.
 
 ## Why Not Just `vault write` Everything?
 
 The alternative is simpler: keep using CLI commands, document them in a runbook, hope nobody drifts. The problems with that:
 
-1. **No change history.** Who changed the `authelia` policy last week, and what did it say before? An enabled audit device logs the request, but it's a request log, not a reviewable diff with a commit message.
+1. **No change history.** Who changed the `external-secrets` policy last week, and what did it say before? An enabled audit device logs the request, but it's a request log, not a reviewable diff with a commit message.
 2. **No reproducibility.** Recreating a Vault configuration from documentation is error-prone. With Terraform, the HCL in git is the source of truth.
 3. **No drift detection.** `terraform plan` shows exactly what changed. Without it, drift accumulates silently until something breaks at 3 AM.
 4. **No rollback.** With the CLI, undo means remembering what it was before and `vault write`-ing it back. With Terraform, you revert the commit and apply the last known-good config.
@@ -132,7 +136,7 @@ The staged approach means you can stop at any stage. If Stage 3 (auth method) ma
 
 ## The Maintenance Window
 
-Each stage takes 5-20 minutes and is independently reversible. Total: about an hour.
+The plan budgets 5-20 minutes per stage, each independently reversible. Total: about an hour.
 
 | Stage           | Time   | Impact                 |
 | --------------- | ------ | ---------------------- |

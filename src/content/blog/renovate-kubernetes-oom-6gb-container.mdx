@@ -14,13 +14,13 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 Renovate is the dependency update bot that keeps my k3s cluster current, and it's the "auto-update" half of [the operating model](/blog/operating-model-auto-update-human/) that decides what gets merged automatically vs. what waits for a human. It runs as a Kubernetes CronJob every 2 hours, checks for new container images, Helm chart versions, and Terraform provider releases, and opens PRs on GitHub.
 
-For two weeks, it was failing silently on every run. The CronJob reported "Completed." The GitHub commits showed no new PRs. Nothing looked wrong, because Renovate exits cleanly on a repository config validation error, so every run landed in the CronJob's history as a success.
+For more than a week, it was failing silently on every run. The CronJob reported "Completed." The GitHub commits showed no new PRs. Nothing looked wrong, because Renovate exits cleanly on a repository config validation error, so every run landed in the CronJob's history as a success.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## Failure 1: Invalid Preset
 
-The first failure was a config error. The `renovate.json` file referenced an invalid preset:
+The first failure was a config error. The `renovate.json5` file referenced an invalid preset:
 
 ```json
 {
@@ -71,7 +71,7 @@ resources:
 
 1Gi held until the repo grew. New Terraform stacks and ExternalSecrets took Renovate from about 190 dependencies to 217, and from 2026-07-08 every run ended in `exitCode: 137, reason: OOMKilled` for more than 16 hours. The log cut off mid-extraction with no exit message, which is the OOMKill signature. I raised the limit to 2Gi with a 1536Mi heap, keeping about 25% headroom.
 
-On 2026-07-09 it OOM'd again at 2Gi. The kernel's oom-kill records on the node showed all 20 kills at an anon-rss of about 2054 to 2064Mi, only 6 to 16Mi over the 2048Mi cap. That data is censored: the kernel kills the moment the cgroup limit is crossed, so it proves the limit is too small, not what the real peak is. I raised it to 4Gi. That was also OOMKilled, again just over the cap (anon-rss about 4.12 to 4.15Gi), and the retry loop's CPU and memory pressure on a node that also runs one of the two etcd members contributed to a cluster-wide apiserver outage that afternoon.
+On 2026-07-09 it OOM'd again at 2Gi. The kernel's oom-kill records on the node showed all 20 kills at an anon-rss of about 2054 to 2064Mi, just over the 2048Mi cap. That data is censored: the kernel kills the moment the cgroup limit is crossed, so it proves the limit is too small, not what the real peak is. I raised it to 4Gi. That was also OOMKilled, again just over the cap (anon-rss about 4.12 to 4.15Gi), and the retry loop's CPU and memory pressure on a node that also runs one of the two etcd members contributed to a cluster-wide apiserver outage that afternoon.
 
 At that point I stopped guessing. I ran Renovate uncapped on a separate non-k3s LXC with 12Gi of headroom, the real GitHub token and the real branches. It wasn't a leak. The true peak was about 3.99Gi: one transient spike of about 30 seconds, after which GC reclaimed the memory and the run exited 0.
 
@@ -114,7 +114,9 @@ Two PrometheusRule alerts now cover the cases that leave a trace in kube-state-m
     severity: warning
 ```
 
-`RenovateCronJobStale` fires when the CronJob hasn't been scheduled in six hours (three missed runs): suspended, stuck controller, or something cluster-wide blocking scheduling. `RenovateJobFailing` catches every OOMKill and crash. Neither catches Failure 1: a run that exits 0 without doing anything still passes both rules. That case needs a check on the outcome itself, and I haven't built it yet.
+`RenovateCronJobStale` fires when the CronJob hasn't been scheduled in six hours (three missed runs): suspended, stuck controller, or something cluster-wide blocking scheduling. `RenovateJobFailing` catches every OOMKill and crash.
+
+*Update (2026-12-09): `RenovateJobFailing` is gone. It fired per failed Job, so a kept failed Job held it open after later runs succeeded. A generic `KubeCronJobLastRunFailed` rule now covers every CronJob, Renovate included: it fires when the newest run failed and clears on the next success. `RenovateCronJobStale` is unchanged.* Neither catches Failure 1: a run that exits 0 without doing anything still passes both rules. That case needs a check on the outcome itself, and I haven't built it yet.
 
 ## The Configuration at the Time
 

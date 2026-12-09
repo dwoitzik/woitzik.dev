@@ -84,7 +84,7 @@ subsets:
 
 ## The Second Gotcha: A PVC Shared by Reference Across Unrelated Files
 
-Removing Jellyfin's old in-cluster Deployment and its PVC surfaced a second problem. This one had real data-loss potential, and it was caught only because a Kubernetes safety mechanism bought time.
+Removing Jellyfin's old in-cluster Deployment and its PVC surfaced a second problem. It would have taken the media stack down, and it was caught only because a Kubernetes safety mechanism bought time.
 
 The `media` PVC was defined in `jellyfin.yml`. From that file alone, it looked like it belonged to Jellyfin and nothing else. It didn't. Four Deployments in a different file, `usenet.yml` (Sonarr, Radarr, Bazarr, and SABnzbd), referenced the same PVC by name:
 
@@ -96,7 +96,7 @@ volumes:
       claimName: media
 ```
 
-Removing the PVC's definition from `jellyfin.yml` put it into `Terminating`. It did not disappear, because of `kubernetes.io/pvc-protection`, a built-in finalizer that blocks PVC deletion while any pod still uses it. The four usenet pods kept running, the PVC stayed `Bound` from their point of view, and nothing broke *in that moment*. That is a temporary window, not a safe state. Any of those pods that restarted (a node drain, an OOM kill, a routine rollout) would fail to start, because a new pod cannot mount a PVC that is being deleted. Once the last running pod was gone, the finalizer would clear and the PVC would be deleted, taking the media library's volume with it, subject to its reclaim policy.
+Removing the PVC's definition from `jellyfin.yml` put it into `Terminating`. It did not disappear, because of `kubernetes.io/pvc-protection`, a built-in finalizer that blocks PVC deletion while any pod still uses it. The four usenet pods kept running, the PVC stayed `Bound` from their point of view, and nothing broke *in that moment*. That is a temporary window, not a safe state. Any of those pods that restarted (a node drain, an OOM kill, a routine rollout) would fail to start, because a new pod cannot mount a PVC that is being deleted. Once the last running pod was gone, the finalizer would clear and the PVC would be deleted. The library itself was safe only because the PV had a `Retain` reclaim policy, so the NFS data would have stayed on disk with no claim pointing at it.
 
 ```bash
 # What would have caught this before deleting anything:

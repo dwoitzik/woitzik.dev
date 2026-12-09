@@ -30,7 +30,7 @@ Stateless workloads where a bad version costs a `git revert`, nothing more:
 - Development tools (pre-commit hooks, linters)
 - Non-critical utilities (SearXNG, Mealie, MySpeed)
 
-Renovate holds each update until the release is at least 3 days old (`minimumReleaseAge`), then opens the PR, CI runs, and the PR auto-merges once it's green. If the new version breaks, rollback is reverting that commit. ArgoCD's `selfHeal` doesn't roll back a bad release on its own: it keeps the cluster matching Git, and after the merge Git says "new version".
+Renovate holds each update until the release is at least 3 days old (`minimumReleaseAge`), then opens the PR, CI runs, and the PR auto-merges once it's green. The soak needs a release timestamp from the registry. Docker Hub publishes one; GHCR, Quay and most other registries don't, and since November those updates skip the soak instead of sitting in pending forever. If the new version breaks, rollback is reverting that commit. ArgoCD's `selfHeal` doesn't roll back a bad release on its own: it keeps the cluster matching Git, and after the merge Git says "new version".
 
 ### PR-Only, Always (Manual Review Required)
 
@@ -80,7 +80,7 @@ Only explicitly named warnings that matter at steady state:
 ### Deliberately NOT Alerted
 
 Routine warnings that would make Discord noisy without being actionable:
-- `KubeMemoryQuotaOvercommit`: LXC soft ceilings, not real pressure
+- `KubeMemoryQuotaOvercommit`: namespace quotas promising more memory than the nodes have, a sizing note, not real pressure
 - `CPUThrottlingHigh`: normal behavior for bursty workloads
 - `KubePodNotReady` during rolling updates: temporary, self-resolving
 - `KubePodCrashLooping` and `KubeJobFailed`: see above, visible in Grafana but not pushed
@@ -97,13 +97,13 @@ This is the primary self-healing mechanism. If I patch a Deployment by hand whil
 
 ### Docker Containers: restart: unless-stopped
 
-The media stack, Minecraft, AdGuard, and Unbound all run with `restart: unless-stopped` in Docker Compose, so the process comes back after a crash or host reboot. Data recovery is NFS/ZFS's job, not Docker's.
+The media stack, Minecraft, AdGuard, and Unbound all run with Docker's `unless-stopped` restart policy, so the process comes back after a crash or host reboot. Data recovery is NFS/ZFS's job, not Docker's.
 
 ### Kyverno: Audit First, Then Enforce Namespace by Namespace
 
 Kyverno started in Audit mode: it reported violations in PolicyReports without blocking anything, because a bad policy in Enforce mode silently blocks legitimate deploys, and on a single-operator homelab, nobody notices quickly.
 
-That has since moved one step further. The default is still `Audit`, but `require-resource-limits` and `disallow-latest-tag` are enforced in the namespaces whose manifests I write myself (`apps`, `database`, `security`), and `disallow-privileged-containers` is enforced more widely. Enforcing in `monitoring` taught me why not everywhere: the next Grafana restart was blocked because the upstream chart's sidecars ship without resource limits. A clean PolicyReport only covers pods that exist at that moment. The details are in [the Kyverno post](/blog/kyverno-supply-chain-security-kubernetes/).
+That has since moved further. `require-resource-limits` and `disallow-latest-tag` are enforced in the namespaces whose manifests I write myself (`apps`, `database`, `security`), and `disallow-privileged-containers` is enforced more widely. Since the move to Kyverno's CEL `ValidatingPolicy` in November there is no Audit tier left: each policy denies inside its namespaces and does not apply outside them, and a scheduled drift check covers pods that are already running. Enforcing in `monitoring` taught me why not everywhere: the next Grafana restart was blocked because the upstream chart's sidecars ship without resource limits. A clean PolicyReport only covers pods that exist at that moment. The details are in [the Kyverno post](/blog/kyverno-supply-chain-security-kubernetes/).
 
 ## What Stays Manual (On Purpose)
 
@@ -117,7 +117,7 @@ Proxmox VM/CT snapshot or Velero PV snapshot, taken manually before applying any
 
 ### Velero Restore Testing
 
-Running, and tested successfully at least once per namespace, but not yet exercised for every service. A backup that's only partly restore-tested is closer to hope than guarantee.
+Running, and tested successfully at least once with a full namespace restore, but not yet exercised for every service. A backup that's only partly restore-tested is closer to hope than guarantee.
 
 ### Full Cluster Rebuild
 
@@ -135,7 +135,7 @@ These are explicitly **not** targets:
 
 This document is the contract between the infrastructure and the operator. Everything not listed here is assumed to be working. If it's not working and it's not in this document, it's a gap, not an expected manual task.
 
-As the cluster evolves (Cilium CNI, R2 offsite backup, Kyverno enforcement), the categories shift. The principle stays: **automate what's safe, alert what's important, and leave everything else to a human with context.**
+As the cluster evolves (R2 offsite backup, Kyverno enforcement), the categories shift. The principle stays: **automate what's safe, alert what's important, and leave everything else to a human with context.**
 
 ---
 

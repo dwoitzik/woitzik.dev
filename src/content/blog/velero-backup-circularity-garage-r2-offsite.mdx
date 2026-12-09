@@ -23,7 +23,7 @@ Two issues compound:
 
 ### Problem 1: Backup Circularity
 
-Velero's backup storage location points to Garage, an S3-compatible object store running as a StatefulSet inside the cluster. Every Velero backup (daily snapshots of Vault, Authelia, databases, ArgoCD configs) lands in a bucket that only exists while the cluster survives.
+Velero's backup storage location points to Garage, an S3-compatible object store running as a Deployment inside the cluster. Every Velero backup (daily snapshots of Vault, Authelia, databases, ArgoCD configs) lands in a bucket that only exists while the cluster survives.
 
 ```
 Cluster lost → Garage PVC lost → Velero backup bucket gone → nothing to restore from
@@ -35,10 +35,10 @@ PBS backs up the VM/LXC disks to a [Seagate 2TB External HDD*](/go/4vxwLpY), but
 
 Two PVCs with different storage backends, different failure modes:
 
-| PVC           | Storage            | Location | Failure mode                           |
-| ------------- | ------------------ | -------- | -------------------------------------- |
-| `garage-meta` | `local-path`       | k3s node | Node-pinned, survives if node survives |
-| `garage-data` | NFS (`nfs-client`) | NFS LXC  | Survives if NFS LXC survives           |
+| PVC           | Storage         | Location | Failure mode                           |
+| ------------- | --------------- | -------- | -------------------------------------- |
+| `garage-meta` | `local-path`    | k3s node | Node-pinned, survives if node survives |
+| `garage-data` | NFS (static PV) | NFS LXC  | Survives if NFS LXC survives           |
 
 On 2026-07-12, an unclean Garage shutdown (OOM kill) left `db.sqlite` corrupted. NFS was not the cause this time: `garage-meta` had been on `local-path` since 2026-06-23, when an earlier corruption ("database disk image is malformed") traced back to [the NFS/SQLite locking incompatibility](/blog/nfs-vs-local-path-sqlite-trap/) and forced the metadata onto local disk. Local disk fixed the locking problem. It doesn't make SQLite immune to a process killed mid-write. The metadata (SQLite, bucket/key ownership, access grants) and the actual object data were on different volumes with different rollback fates. A partial restore or node loss would leave one without the other, with no clean way to reconcile them.
 
@@ -101,18 +101,20 @@ No single layer has to be perfect. Each layer covers the failure modes the layer
 The R2 activation was purely additive; no existing backup path changed:
 
 1. Create Cloudflare R2 bucket (free tier)
-2. Populate `r2-backuplocation.yml` with real R2 credentials via External Secrets Operator
+2. Fill the R2 endpoint into `r2-backuplocation.yml` and create the `velero-r2-credentials` Secret out of band from `r2-secret.yml.example`
 3. Apply the `daily-offsite` Velero Schedule (already committed)
 4. Run one test backup, verify with `velero backup describe`
 5. Confirm `PodVolumeBackup` entries present for PVCs
 
 The in-cluster Garage target stays. Velero now writes to both through separate schedules: Garage for fast local restores, R2 via `daily-offsite` for bootstrap from scratch. If Garage is gone, R2 still has a copy.
 
+Activation went live on 2026-08-22, and the first week of `daily-offsite` runs still failed. The data upload always finished, but R2 rejected the final metadata upload with `NotImplemented: Header 'x-amz-tagging' with value '' not implemented`. The Velero AWS plugin sent that header on every upload, and the fix existed only on its 1.14 development branch, so on 2026-08-29 I pinned that dev build by digest until v1.14.3 shipped the fix as a tagged release.
+
 ## What I'd Change
 
 1. **Implement R2 sooner.** The config existed for weeks before activation. The circularity was a known risk, and "I'll do it later" is exactly how disaster recovery gaps happen.
 
-2. **Add a Velero backup age alert.** Alert when the most recent successful backup is older than 48 hours. If backups silently stop, you want to know before you need one.
+2. **Alert on backup age from day one.** `VeleroBackupStale`, which fires when `daily-backup` has no successful run for 30 hours, only arrived on 2026-09-27. If backups silently stop, you want to know before you need one.
 
 3. **Test the full recovery path.** PBS restore of k3s VMs → cluster boot → ArgoCD reconciliation → Velero restore from R2. An untested recovery path is a theory, not a plan.
 
