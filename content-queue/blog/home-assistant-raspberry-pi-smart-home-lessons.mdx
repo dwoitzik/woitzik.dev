@@ -8,11 +8,7 @@ tags: ["Home Assistant", "Raspberry Pi", "Smart Home", "Homelab"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
-<em>
-  Disclosure: This post contains Amazon affiliate links (marked with &#42;). As
-  an Amazon Associate I earn from qualifying purchases. Buying through them
-  costs you nothing extra.
-</em>
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
 **Short answer:** Home Assistant Core runs in Docker on a Raspberry Pi 4 next to the Thread border router and the Matter server. Lights follow a small set of rules: on when it gets dark, warm and bright in the evening, dimmer on weekend nights, off at a fixed time, off when I leave, back on when I come home, bias lighting when the TV is on. Presence comes from the Wi-Fi, not GPS. Most of the work was not the rules but the edge cases: devices that report state in odd ways, integrations that silently ignore parameters, and a login that broke because of a Kubernetes Service setting.
 
