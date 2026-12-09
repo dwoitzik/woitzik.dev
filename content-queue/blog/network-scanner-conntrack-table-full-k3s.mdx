@@ -8,7 +8,7 @@ tags: ["Kubernetes", "Networking", "Homelab", "Debugging", "Monitoring"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
-I run [Scanopy](https://scanopy.net) to map my homelab network automatically. One of its daemons runs on my k3s server node with host networking, and once a week it does a full port scan of the server VLAN. In November 2026 that scan filled the node's connection tracking table, and the kernel started dropping packets:
+I run [Scanopy](https://scanopy.net) to map my homelab network automatically. One of its daemons ran on my k3s server node with host networking, and once a week it runs a scheduled discovery that port-scans the server VLAN. In November 2026 that scan filled the node's connection tracking table, and the kernel started dropping packets:
 
 ```text
 nf_conntrack: table full, dropping packet
@@ -70,7 +70,7 @@ One more Scanopy v0.16.2 behavior to know about: the server's scheduler keeps it
 
 ## Fix Three: 50 Was Still Too Fast
 
-Then I tested it. I ran a controlled full scan at 50 probes per second with a guard script watching the conntrack tables. Within two minutes, a k3s agent node's table passed 75% (99k of 131k entries) and the guard script stopped the scan.
+Then I tested it. I ran a controlled full scan at 50 probes per second with a guard script watching the conntrack tables. By then the daemon had been rescheduled onto a k3s agent node, whose table is smaller. Within two minutes it passed 75% (99k of 131k entries) and the guard script stopped the scan.
 
 Dropping to 10 probes per second, the same full scan held the table at 20 to 30%. A full 65k-port scan of the VLAN now takes about two hours. For a weekly topology scan, nobody notices.
 

@@ -9,7 +9,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-The same bug hit twice in one rebuild, in two different applications, weeks apart. Both times the root cause was an `/etc/exports` file that had once been correct and had quietly stopped matching the filesystem. Nothing complained until something tried to use the paths it described.
+The same bug hit twice in one rebuild, in two different applications, about a day apart. Both times the root cause was an `/etc/exports` file that had once been correct and had quietly stopped matching the filesystem. Nothing complained until something tried to use the paths it described.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -21,7 +21,7 @@ None of those eighteen directories existed on the NFS server's filesystem. Some 
 
 ## Second Occurrence: A Redis Deployment That Wouldn't Mount
 
-Weeks later, Redis for Authelia's session storage needed a PVC on the `nfs-client` storage class. That provisioner mounts one base export, `/nfs-data/k8s-general`, and creates a subdirectory per PVC under it, and that base export was one of the eighteen phantom paths from the first time around. The gap had been logged, not fixed, because it wasn't blocking anything yet.
+A day later, still in the same recovery, Redis for Authelia's session storage needed a PVC on the `nfs-client` storage class. That provisioner mounts one base export, `/nfs-data/k8s-general`, and creates a subdirectory per PVC under it, and that base export was one of the eighteen phantom paths from the first time around. The gap had been logged, not fixed, because it wasn't blocking anything yet.
 
 This time it did block something. The provisioner tried to mount an export path that did not exist on the NFS server and failed outright. Not "data missing," but "there is nowhere to write at all."
 
@@ -52,7 +52,7 @@ One more gotcha from the same pass, because it looks like a bug the first time y
 
 ## Why the Same Root Cause Hid for So Long
 
-Drift between a declared state (the Ansible-managed `/etc/exports`) and the filesystem (whether the directories exist) produces almost no visible errors until something tries to use a stale entry. `exportfs` does notice a missing path: it logs `Failed to stat <path>: No such file or directory` and skips that entry. But that line lands in an Ansible handler's output or the `nfs-server` journal, where nobody reads it, and the rest of the file exports fine. A client mounting the skipped path gets a generic mount failure that looks like a dozen other causes. The gap survived every Ansible run that re-applied the same `/etc/exports`, because re-applying a correct-looking config doesn't check whether the filesystem underneath still matches.
+Drift between a declared state (the Ansible-managed `/etc/exports`) and the filesystem (whether the directories exist) produces almost no visible errors until something tries to use a stale entry. `exportfs` does notice a missing path: it logs `Failed to stat <path>: No such file or directory` and skips that entry. But that line lands in an Ansible handler's output or the `nfs-server` journal, where nobody reads it, and the rest of the file exports fine. A client mounting the skipped path gets a generic mount failure that looks like a dozen other causes. The `nfs_server` role does have a task that creates every share directory, so the directories going missing means the role had not been run against the filesystem as it stood. Nothing between runs checked that the paths behind the exports still existed.
 
 The practical lesson: a storage migration (NFS-backed to `local-path`, in this case) needs a matching cleanup pass on the *old* storage's export and config layer, not just a cutover of the apps that used it. Leaving the old declarations in place "just in case" doesn't keep a safety net. It leaves confident-looking exports with nothing behind them, waiting to fail the next time something uses one. It's the same kind of problem as [an NFS-backed PVC turning out to double as a backup target](/blog/velero-nfs-provisioner-root-mount-redundant-backup/): invisible until someone traces what's mounted where.
 

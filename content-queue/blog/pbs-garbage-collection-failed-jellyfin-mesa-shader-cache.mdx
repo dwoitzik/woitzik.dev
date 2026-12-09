@@ -113,7 +113,9 @@ The fix (#1302) gave it its own mountpoint through the `pve_host_mounts` role:
     mode: "0755"
 ```
 
-No data was deleted. Whether the April backups can go is a separate decision. Rollback would be `zfs inherit mountpoint archive/backups` and a revert. The checks the PR set: `zfs get mountpoint archive/backups` shows `/mnt/retired-pbs-datastore`, the contents (`ct/110 200 301 302`) are intact, `/mnt/pbs-storage/backups` is gone, and a manual GC on `Local-Backups` ends `OK` with no warnings.
+That PR deleted no data. Rollback would have been `zfs inherit mountpoint archive/backups` and a revert. The checks the PR set: `zfs get mountpoint archive/backups` shows `/mnt/retired-pbs-datastore`, the contents (`ct/110 200 301 302`) are intact, `/mnt/pbs-storage/backups` is gone, and a manual GC on `Local-Backups` ends `OK` with no warnings.
+
+The April backups did not survive the evening. The live datastore already had current backups for all four guests, so I destroyed the 18.1 GiB dataset with `zfs destroy -r`, and #1304 took the entry back out of `pve_host_mounts` so the role would not try to manage it.
 
 ## Making GC Failures Visible (#1289)
 

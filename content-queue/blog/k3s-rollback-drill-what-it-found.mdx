@@ -43,11 +43,11 @@ One pod stayed Pending for the next 18 hours: the Postgres instance behind Matri
 2 node(s) didn't match PersistentVolume's node affinity.
 ```
 
-Its data lives on a `local-path` volume, which pins the pod to one node. After the rollback, all pods restarted at once and the scheduler placed movable pods on that node first. By the time the database pod was considered, the node's memory requests were at 98% and there was no room left for a pod that could only ever run there. Synapse crash-looped behind it.
+Its data lives on a `local-path` volume, which pins the pod to one node. After the rollback, all pods restarted at once and the scheduler placed movable pods on that node first. By the time the database pod was considered, the node's memory requests were at 97% and there was no room left for a pod that could only ever run there. Synapse crash-looped behind it.
 
 A normal node drain never shows this, because pods move a few at a time and the pinned ones stay where they are. A rollback is a cold start of the whole cluster, and on a cold start the order in which pods are placed decides whether the pinned ones fit.
 
-The immediate fix was to move one movable pod (Velero, 448 MiB requested) off that node. The database scheduled within seconds. The real fix, so a cold start can't strand a pinned pod again, comes before the nightly timer is switched on.
+The immediate fix was to move one movable pod (Velero, 448 MiB requested) off that node. The database scheduled within seconds. The real fix, so a cold start can't strand a pinned pod again, went in before the nightly timer was switched on: a priority class that lets pods pinned to a node preempt movable ones there (ADR-083).
 
 ## Finding Two: The Silence Rolled Back with Everything Else
 

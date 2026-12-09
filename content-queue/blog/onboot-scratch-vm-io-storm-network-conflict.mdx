@@ -13,7 +13,7 @@ I'd already [restored three VMs read-only to inspect their disks](/blog/proxmox-
 
 ## The Symptoms Didn't Point at the Real Cause
 
-Two freshly cloned VMs, on the IP range production always used, started misbehaving right after joining the network. One timed out at the TCP/banner-exchange stage from every source I tried, including the Proxmox host itself. The other connected fine but rejected the correct SSH key. Both threw `REMOTE HOST IDENTIFICATION HAS CHANGED` warnings on repeated connections. That's normally the sign of a regenerated host key, and cloud-init does regenerate host keys whenever it sees a new instance ID, so that's where I spent the first hour: chasing a cloud-init instance-ID bug that was real, but not the cause of the outage.
+Two freshly cloned VMs, on the IP range production always used, started misbehaving right after joining the network. One timed out at the TCP/banner-exchange stage from every source I tried, including the Proxmox host itself. The other connected fine but rejected the correct SSH key. Both threw `REMOTE HOST IDENTIFICATION HAS CHANGED` warnings on repeated connections. That's normally the sign of a regenerated host key, and cloud-init does regenerate host keys whenever it sees a new instance ID, so that's where I spent my time: chasing cloud-init, first an unpinned package upgrade on first boot, then an instance ID that changed on every start. Both were real. Neither caused the outage.
 
 A hard reset of each VM (`qm reset`) "fixed" the SSH issue, and both came back clean immediately. That should have been the first clue. A reset doesn't fix a cloud-init configuration bug. It only changed which of two machines currently held the connection.
 
@@ -47,11 +47,11 @@ qm stop 911 912 913        # graceful shutdown timed out first - host too I/O-st
 qm set 911 --onboot 0      # repeat for 912, 913
 ```
 
-`/proc/pressure/io` began decaying immediately after the stop. Connectivity to the real production VMs returned to sub-millisecond pings within seconds.
+`/proc/pressure/io` began decaying immediately after the stop. Pings to the real production VMs were back under a millisecond, and SSH was clean.
 
 The process fix matters more than the incident: **any PBS restore to a scratch or inspection-only VMID gets `onboot` disabled immediately after the restore completes, before anything else happens**, whatever the backed-up config says. That config is correct for the machine it originally described. It is not correct for a disposable copy of that machine at a different VMID. This is now a permanent pre-reboot checklist item: before any host reboot, every scratch or temporary VMID gets a `qm config` sweep for stray `onboot: 1` flags.
 
-None of the Tier-1 data was at risk. Nothing these three VMs did while they were up touched the extraction location, and the extraction had been completed and verified well before the reboot. This was an availability incident, not a data-integrity one, and it cost about ninety minutes of host contention. It's still a sharp reminder that a restore procedure has to account for every field in the config, not just the disk contents.
+None of the Tier-1 data was at risk. Nothing these three VMs did while they were up touched the extraction location, and the extraction had been completed and verified well before the reboot. This was an availability incident, not a data-integrity one, and it cost about 78 minutes of host contention. It's still a sharp reminder that a restore procedure has to account for every field in the config, not just the disk contents.
 
 ---
 

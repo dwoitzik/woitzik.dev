@@ -24,7 +24,9 @@ Proxmox VE's `qmrestore` will happily overwrite the original VMID with `--force`
 qmrestore <backup-id> 911 --storage media
 ```
 
-None of the three VMs was ever started. A restored VM that boots starts writing to its disk immediately (new logs, DHCP renewals, cron jobs), which is the opposite of what you want when the point is a byte-for-byte read of what was there at backup time.
+None of the three VMs was started for the inspection. A restored VM that boots starts writing to its disk immediately (new logs, DHCP renewals, cron jobs), which is the opposite of what you want when the point is a byte-for-byte read of what was there at backup time.
+
+What I missed: `qmrestore` brings back the guest config from the backup, including `onboot: 1` and the original IP addresses. After the next host reboot, all three scratch VMs started on their own and answered on the same IPs as the freshly built production VMs. Run `qm set <vmid> --onboot 0` right after each restore.
 
 ## Rule Two: Mount Read-Only, Extract, Then Verify Against a Copy
 
@@ -39,7 +41,7 @@ mount -o ro,noload /dev/nbd0p3 /mnt/inspect
 
 Once mounted, the local-path PVC directories are plain filesystem paths (`/var/lib/rancher/k3s/storage/`). A straight `rsync -a` from the read-only mount to a separate HDD-backed extraction directory gets everything off the restored disk without writing to it.
 
-One finding this surfaced immediately: a worker node's local-path directory had three PVC directories that were duplicates of what the control-plane node already had, identical in bytes and file count: stale, orphaned copies from before those pods were rescheduled. Comparing mtimes settled which copy was current: the control-plane copies were dated to the actual backup window; the worker's were three weeks stale. Preserve both if you're not sure, but only trust the one whose timestamp matches reality.
+One finding this surfaced immediately: a worker node's local-path directory had three PVC directories that duplicated ones the control-plane node already had: stale, orphaned copies from before those pods were rescheduled. Comparing mtimes settled which copy was current: the control-plane copies were dated to the actual backup window; the worker's were eight days older. Preserve both if you're not sure, but only trust the one whose timestamp matches reality.
 
 The one class of failure read-only mounts can't help with: databases that need to run their own recovery logic to be queryable. SQLite files opened directly on a `ro,noload` mount failed with locking-protocol errors. The same files opened fine once copied to a writable location, where SQLite could create its shared-memory file and process the WAL normally. If you need to query a database from an extracted PVC, copy first, query second.
 

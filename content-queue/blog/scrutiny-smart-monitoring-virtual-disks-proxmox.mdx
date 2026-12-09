@@ -119,13 +119,17 @@ That comment is its own small lesson: the script worked fine from my shell and p
   expr: smart_nvme_percentage_used >= 80 or smart_nvme_available_spare_percent < 50
   for: 15m
 - alert: NVMeWearCritical
-  expr: smart_nvme_percentage_used >= 90 or smart_nvme_available_spare_percent < 10
+  expr: smart_nvme_available_spare_percent < 90 or smart_nvme_percentage_used >= 120
   for: 5m
 ```
 
-The honest caveat: when I removed Scrutiny, these rules existed but did not fire. The host's node_exporter can't reach Prometheus because of an unapplied MikroTik firewall rule (`fwd_04a_srv_monitoring`) that needs a Terraform state import through the gated apply path. ADR-050 says so explicitly, and `STEADY-STATE.md` carries it as an open item. Removing Scrutiny didn't make this worse. It stopped a dead service from looking like coverage.
+The critical rule used to fire at 90% wear. In November 2026 the drive was at 88% with 100% spare and zero media errors, and I decided to run it past the 90% estimate, so critical now pages on spare blocks actually being consumed instead.
 
-**`ssd_wear_check` (monthly, systemd timer).** Runs on the 1st of each month at 07:00, reads `percentage_used`, `available_spare` and `media_errors` straight from `smartctl`, compares them against the replacement trigger in my hardware doc (warning at 80%, replace at 90%), and posts a summary with a projected date to Discord. It bypasses Prometheus entirely, which is the point while the metrics path is blocked.
+The honest caveat: when I removed Scrutiny, these rules existed but did not fire. The host's node_exporter couldn't reach Prometheus because of an unapplied MikroTik firewall rule (`fwd_04a_srv_monitoring`) that needed a Terraform state import through the gated apply path. ADR-050 says so explicitly, and `STEADY-STATE.md` carried it as an open item. Removing Scrutiny didn't make this worse. It stopped a dead service from looking like coverage.
+
+Update (2026-12-09): Prometheus now scrapes the host's node_exporter (`up` is 1 for `node-exporter-pve`), and `NVMeWearWarning` is firing live at 91% wear.
+
+**`ssd_wear_check` (monthly, systemd timer).** Runs on the 1st of each month at 07:00, reads `percentage_used`, `available_spare` and `media_errors` straight from `smartctl`, compares them against the thresholds from my hardware doc (warning at 80% used, critical at 120% used or spare below 90%, any media error critical), and posts a summary with a projected date to Discord. It bypasses Prometheus entirely, which was the point while the metrics path was blocked.
 
 **`pve-watchdog.sh` (every 5 minutes, ADR-058).** This one came out of a later incident. During a vault-unseal I/O stall, the kernel logged NVMe timeout and controller-reset lines, and nothing was watching for them. ADR-058 added a check that greps the kernel log for the last 30 minutes:
 
@@ -146,7 +150,7 @@ If you want a dashboard for the guests themselves, [Beszel](/blog/beszel-lightwe
 - **Has the tool ever written data?** "Deployed" in an audit doc was true about the manifest and false about the system. For any collector I now check the storage side once after deploy: shard count, row count, last write timestamp.
 - **Does a hostPath mount actually grant access?** On cgroup v2, a device node in the container's filesystem isn't permission to open it. If a tool's docs say `--device`, Kubernetes needs a device plugin or `privileged: true`, and I want to know which before I deploy.
 - **Does the script work under cron, not just my shell?** Use absolute paths for anything in `/usr/sbin`.
-- **What is my real alert path today?** The Prometheus rules are written, but the alerts that reach me right now are the monthly Discord report and the 5-minute ntfy watchdog. I'd rather know that plainly than count rules that can't fire.
+- **What is my real alert path?** When I removed Scrutiny, the Prometheus rules were written, but the alerts that actually reached me were the monthly Discord report and the 5-minute ntfy watchdog. I'd rather know that plainly than count rules that can't fire.
 
 If the cron PATH bug above looks familiar, [The Linux Command Line\*](/go/4gEAhv9) has the clearest explanation I know of how the shell environment and PATH work, and why a script that runs in your terminal can behave differently under cron.
 

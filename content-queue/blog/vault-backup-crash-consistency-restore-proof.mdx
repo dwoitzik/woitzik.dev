@@ -1,6 +1,6 @@
 ---
 title: "Vault's Backup Looked Fine. The Restore Proved It Wasn't."
-description: "Velero reported my Vault backups Completed for weeks. A restore came back Initialized: false, because live file copies of a raft/bolt store aren't consistent."
+description: "Velero reported my Vault volume backups as successful. A restore came back Initialized: false, because live file copies of a raft/bolt store aren't consistent."
 date: "2027-03-22"
 tags: ["Kubernetes", "Vault", "Backup", "Homelab"]
 ---
@@ -9,35 +9,27 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-[Velero was already backing up the cluster nightly](/blog/velero-backup-false-positive-no-data/), and after fixing the earlier false-positive bug, `velero backup describe --details` showed real `Pod Volume Backups: Completed` counts for every namespace, Vault included. That looked like proof the backup worked. It wasn't. A scheduled backup that reports success is a weaker claim than a backup you can restore from, and the only way to tell them apart is to restore it.
+[Velero was already backing up the cluster nightly](/blog/velero-backup-false-positive-no-data/), Vault's data volume included, and the backups reported success. That looked like proof the backup worked. It wasn't. A scheduled backup that reports success is a weaker claim than a backup you can restore from, and the only way to tell them apart is to restore it.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## The Restore Drill
 
-The plan was simple: pick a namespace, restore its latest backup into a scratch namespace via `namespaceMapping`, and check the data is usable, not just present.
-
-```bash
-velero restore create vault-restore-proof \
-  --from-backup daily-backup-20270301050012 \
-  --namespace-mappings vault:vault-restore-proof
-```
-
-The PVC bound. The pod came up `Running`. On paper, that's a green check. Then:
+The drill came out of the August 2026 disaster recovery, when I restored services from Velero backups and checked each one against its data instead of its pod status. Vault's restored copy looked right on paper: the files were there, at the right sizes. Then:
 
 ```
-$ kubectl exec -n vault-restore-proof vault-0 -- vault status
+$ vault status
 Initialized     false
 Sealed          true
 ```
 
-`Initialized: false` on a namespace restored from a Vault that had been initialized, unsealed, and in daily use for months. The files were there (correct size, correct ownership, nothing obviously missing), but Vault didn't recognize its own data.
+`Initialized: false` on a copy of a Vault that had been initialized, unsealed, and in daily use for months. The files were there (correct size, correct ownership, nothing obviously missing), but Vault didn't recognize its own data.
 
 ## Why: Filesystem Snapshots Aren't Crash-Consistent
 
 Velero's file system backup (Kopia, run by the node-agent DaemonSet) walks the PVC's files and copies them live while the pod that owns them keeps running. For config or plain files, that's fine. For a database engine's on-disk files it's a real problem, and Vault's integrated raft storage is exactly that: BoltDB files for the raft log and for the data itself. The copy can land mid-write, capturing some pages from before a transaction and some from after, with no guarantee the result is a state the engine ever had on disk at any single point in time.
 
-This class of bug is easy to miss because most of what you back up in a homelab doesn't care. Postgres, Vaultwarden's SQLite file, and Paperless's document store all restored cleanly through the same path, either because their write patterns and Velero's timing happened not to collide badly enough to matter, or because their engines tolerate a torn file better than raft/bolt does. Vault's `Initialized: false` wasn't a Vault-specific fluke. It was the one place in this cluster where a timing problem that is *always* possible surfaced as a visible failure.
+This class of bug is easy to miss because most of what you back up in a homelab doesn't care: plain files and config come back fine from a live copy. Any engine with its own on-disk consistency model can get caught by it, whether or not a given backup happens to land mid-write. Vault's `Initialized: false` wasn't a Vault-specific fluke. It was the place in this cluster where a timing problem that is *always* possible surfaced as a visible failure.
 
 [Designing Data-Intensive Applications\*](/go/4aUtkCs) makes the same distinction when it discusses consistent snapshots for seeding new replicas: a copy of on-disk state taken without coordinating with the system's write path is not a consistent snapshot, however correct the copy tool is. Kopia did its job. It copied the file as it existed at the moment it read each part. That file just wasn't a state Vault ever considered final.
 
@@ -46,21 +38,23 @@ This class of bug is easy to miss because most of what you back up in a homelab 
 The immediate fix was the same annotation I use elsewhere in this cluster for a different reason, [excluding a redundant NFS root-mount volume](/blog/velero-nfs-provisioner-root-mount-redundant-backup/). There the reason was "this data is redundant." Here it's "this data cannot be safely captured this way."
 
 ```yaml
-# Vault StatefulSet pod template
-metadata:
-  annotations:
-    backup.velero.io/backup-volumes-excludes: data
+# Vault pod annotations
+backup.velero.io/backup-volumes-excludes: data
 ```
 
-This stops the daily schedule from producing a Vault backup that looks successful in `velero backup describe` but can't be restored. False coverage is worse than none, because a visible gap at least prompts you to build something.
+The goal was to stop the daily schedule from producing a Vault backup that looks successful but can't be restored. False coverage is worse than none, because a visible gap at least prompts you to build something.
 
-**What this doesn't do:** give Vault a working backup. Vault's raft data is fine on the live cluster; the unseal-key-recoverable transplant approach [used to recover Vault after a full rebuild](/blog/vault-raft-recovery-disposable-k3s-rebuild/) shows the live data is sound. What's missing is an *ongoing, verified* backup path for it. The right tool is Vault's own `vault operator raft snapshot save`: a consistent, application-level snapshot taken through Vault's API instead of a raw file copy underneath it, written somewhere Velero or Garage can pick up on a schedule. That part isn't built yet. The exclusion stops a broken backup from lying about its health; it doesn't replace the backup Vault still needs.
+It didn't stick. I applied the annotation as a live patch to the StatefulSet during the recovery and wrote it into Vault's README, but it never made it into Git. When I checked in November, it wasn't on the live StatefulSet either, and Velero was copying the unusable volume every day: 176 MiB, the largest daily change in the offsite repository. The README described a protection the cluster didn't have, which is the same false coverage in a different place.
+
+The real fix landed on 2026-11-15, and it uses Vault's own `vault operator raft snapshot save`: a consistent, application-level snapshot taken through Vault's API instead of a raw file copy underneath it. A small Deployment carries a Velero pre-backup hook that renews its periodic token (a policy that can only read `sys/storage/raft/snapshot`), takes the snapshot, checks the archive and only then replaces `vault.snap` on a small PVC that the local and offsite schedules copy. The `data` exclusion now sits in the Helm values in Git. The snapshot is encrypted with Vault's barrier key, so restoring it still needs the unseal keys.
+
+The monthly automated restore test checks the snapshot too: every file in the archive has to match the archive's own `SHA256SUMS`, `state.bin` has to be present, and the last run has to be under 48 hours old. That proves the snapshot is complete and current. It doesn't prove a full `vault operator raft snapshot restore` into a fresh Vault, and that drill is still on my list.
 
 ## What This Proves About the Rest of the Cluster
 
-The restore drill wasn't limited to Vault. It also targeted a normal `apps` namespace (vaultwarden, garage, cloudflared, headscale, authelia, tailscale-subnet-router) and came back clean: PVC bound, pod running, and Vaultwarden's `db.sqlite3` restored at exactly the same byte count as the live database. That's the bar a backup claim needs to clear: not "the schedule ran" or "the API returned success," but matching data after a real restore into a namespace with nothing else to fall back on. A byte count is a good first check; a checksum or opening the restored database is the stronger one.
+A backup claim needs to clear one bar: not "the schedule ran" or "the API returned success," but usable data after a real restore. A file count or byte count is a good first check; a checksum or opening the restored database is the stronger one.
 
-The lesson generalizes past Vault: any process with its own consistency model for its files is a candidate for the same failure mode, not only key-value databases. A generic filesystem backup tool has no way to know which of your PVCs fall into that category. You have to know your own stack well enough to ask the question per-service, then prove the answer with an actual restore instead of trusting a green backup status.
+The lesson generalizes past Vault: any process with its own consistency model for its files is a candidate for the same failure mode, not only key-value databases. A generic filesystem backup tool has no way to know which of your PVCs fall into that category. You have to know your own stack well enough to ask the question per-service, then prove the answer with an actual restore instead of trusting a green backup status. And when the fix is an annotation, check that it lives in Git, not only on the live object.
 
 ---
 

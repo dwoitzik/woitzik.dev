@@ -16,7 +16,7 @@ The fix was two PriorityClasses and six small PRs (#1239 to #1244) on 2026-11-19
 
 ## Why local-path Pods Are Pinned
 
-My cluster uses `nfs-client` as the default storage class and `local-path` for anything with an embedded database. SQLite and Postgres data directories do not belong on NFS. I learned that the hard way when [Garage's SQLite metadata corrupted over NFS](/blog/nfs-vs-local-path-sqlite-trap/). The cost of `local-path` is that the PersistentVolume is a directory on one node's disk, and the PV carries a node affinity for that node. A pod that mounts it can only ever schedule there.
+My cluster uses `nfs-client` for bulk and shared data and `local-path`, the cluster's default storage class, for anything with an embedded database. SQLite and Postgres data directories do not belong on NFS. I learned that the hard way when [Garage's SQLite metadata corrupted over NFS](/blog/nfs-vs-local-path-sqlite-trap/). The cost of `local-path` is that the PersistentVolume is a directory on one node's disk, and the PV carries a node affinity for that node. A pod that mounts it can only ever schedule there.
 
 When I counted, twenty PVs used `local-path`: the five CNPG Postgres instances in `database`, Vault, Grafana, Uptime Kuma, the two `pg-dump` targets, the Vault snapshot target and ten app Deployments (Gitea, Headscale and its subnet router, Home Assistant, Mealie, Nextcloud, Open WebUI, Scanopy, Vaultwarden). Every one of those pods has exactly one node it can use.
 

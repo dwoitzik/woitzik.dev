@@ -1,6 +1,6 @@
 ---
 title: "Warm Standby for SQLite Apps on a Single-Host Homelab: Litestream to a Raspberry Pi"
-description: "My k3s cluster is one Proxmox host. A warm standby for Headscale and Vaultwarden via Litestream to a Raspberry Pi: the design, what runs, and the gaps left."
+description: "My k3s cluster is one Proxmox host. A warm standby for Headscale and Vaultwarden via Litestream to a Raspberry Pi: the design, the gaps I found, and the rehearsed failover."
 date: "2027-02-22"
 tags: ["Kubernetes", "Backup", "Homelab", "Disaster Recovery"]
 ---
@@ -33,17 +33,25 @@ The replica target on `rpi-srv-02`: a dedicated system user, chrooted via an ssh
 
 Host-key pinning, which Litestream's docs strongly recommend, is not enabled. I tried it and reverted it after hitting a confirmed host-key-type incompatibility in the Go SSH client. I accepted that for a LAN-only hop that NetworkPolicy already restricts to this one destination, backed by a key-auth-only, chrooted account with no shell.
 
-The Docker Compose standby definitions are deployed, and the failover runbook is written: confirm the primary is down, reach the Pi, `litestream restore`, start the standby, flip AdGuard's DNS rewrites and the Cloudflare Tunnel target, verify against a real client, plus the mirror-image failback.
+The Docker Compose standby definitions went out next, along with a written failover runbook: confirm the primary is down, reach the Pi, `litestream restore`, start the standby, move the traffic, verify against a real client, plus the mirror-image failback.
 
 ## The Gap I Found While Building the Standby, Not Before
 
-Headscale's private key and noise private key, and Vaultwarden's RSA key, are static identity and signing material that live on the same volume as the SQLite database but *outside* it. Litestream only replicates the SQLite database, so these three files are out of its scope. Without them, a standby restored from the SQLite replica alone would generate fresh keys on first start, which breaks every existing device's trust relationship with Headscale (a full tailnet re-registration) and invalidates every existing Vaultwarden auth token.
+Headscale's Noise private key and Vaultwarden's RSA key are static identity and signing material that live on the same volume as the SQLite database but *outside* it. Litestream only replicates the SQLite database, so these files are out of its scope. (Headscale's config still names a second `private.key`, but Headscale 0.29 doesn't use it and the file doesn't exist on the primary either.) Without them, a standby restored from the SQLite replica alone would generate fresh keys on first start, which breaks every existing device's trust relationship with Headscale (a full tailnet re-registration) and invalidates every existing Vaultwarden auth token.
 
-I had a Claude Code session try to extract these files to seed the standby, and my credential-safety tooling ([the PreToolUse hook system I built after a string of secret-exposure incidents](/blog/claude-code-pretooluse-hook-credential-safety/)) correctly blocked it. Pulling a key-shaped file out of a running pod is exactly the read it exists to prevent, and I didn't route around it. **These three files still need to be copied to the standby by hand, once, before it's usable.** They practically never rotate, so it's a one-time bootstrap step, but until it's done the gap is real.
+I had a Claude Code session try to extract these files to seed the standby, and my credential-safety tooling ([the PreToolUse hook system I built after a string of secret-exposure incidents](/blog/claude-code-pretooluse-hook-credential-safety/)) correctly blocked it. Pulling a key-shaped file out of a running pod is exactly the read it exists to prevent, and I didn't route around it. The keys had to reach the standby through me instead. They practically never rotate, so it's a one-time bootstrap step, but until it was done the standby couldn't take over without forcing every device to re-register.
 
-## Status: Not Yet Rehearsed Against Live Traffic
+## What an Audit Found Two and a Half Months Later
 
-Everything above is deployed. What I haven't done is the induced-failure test: stop a primary, confirm the standby serves real traffic, confirm failback is clean, with a real DNS and tunnel flip against production routing. I deliberately didn't run that in the same pass as building it. It's the riskiest part of the design because it touches live routing, and it belongs in a scheduled game-day exercise or a real incident, not an unattended test. Two one-time manual prerequisites are also still outstanding: the three static identity files above, and Headscale's OIDC client secret. Both need me with real access, not an agent session.
+I didn't run the induced-failure test in the same pass as building the standby. It's the riskiest part of the design because it touches live routing, so I left it for a deliberate game day. When I came back to it in November, a check on the Pi showed the standby didn't exist as a failover target at all. Replication was real: the newest replica files were under a minute old, and a scratch `litestream restore` of the Headscale replica passed `PRAGMA integrity_check` with the same four nodes as the live database. But the identity keys had never been copied, `docker ps -a` showed no standby containers, the standby's Headscale image was v0.29.2 while the primary ran v0.29.7, and its ACL policy was the August copy.
+
+What I fixed:
+
+- **Identity and secrets**: the Noise key, the RSA key and Headscale's OIDC client secret now live in Ansible Vault, and the standby role deploys them to the Pi.
+- **Version drift**: the standby images match the primary's, and a CI check fails when they don't. Renovate bumps both pins in one PR.
+- **The runbook itself**: the restore step used an SFTP URL whose key root on the Pi doesn't have, a stale August database in the Vaultwarden data directory would have made the restore fail, and the traffic flip named a Cloudflare Tunnel route that Headscale never used.
+
+The first rehearsal on 2026-11-27 restored the Headscale standby in 0.24 seconds, and the tailscaled clients on both Pis reconnected to it without logging in again. It also exposed the last structural gap: both TLS terminators for these hostnames ran on the Proxmox host, so in the outage this design exists for, no client could reach the standby. A Caddy front end on the Pi now terminates TLS with a certificate issued in the cluster and pushed to the Pi daily, the router sends public Headscale connections to the Pi as soon as the standby answers, and one playbook moves LAN and tailnet DNS. A second rehearsal the same day ran that whole path with the primary left up, then failed back.
 
 Failover, when it happens, takes minutes, not milliseconds. That's by design: automatic failover was the wrong goal for a single-operator setup.
 

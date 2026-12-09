@@ -1,6 +1,6 @@
 ---
-title: "After Zero Inbound Ports: My Public Allowlist Is Two Hostnames"
-description: "A wildcard Cloudflare Tunnel rule made every new IngressRoute public by default. Why I moved to a two-hostname allowlist and took Atlantis off the internet."
+title: "After Zero Inbound Ports: My Public Allowlist Started at Two Hostnames"
+description: "A wildcard Cloudflare Tunnel rule made every new IngressRoute public by default. Why I moved to an explicit allowlist, started at two hostnames, and took Atlantis off the internet."
 date: "2027-02-25"
 tags: ["Kubernetes", "Networking", "Cloudflare", "Security"]
 ---
@@ -10,7 +10,7 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-I've [written before about zero-inbound-port Cloudflare Tunnel access](/blog/cloudflare-tunnel-zero-inbound-ports/) for Immich, Atlantis, and Jellyfin. Since then I've cut the public surface down to two hostnames. The wildcard ingress rule that made those three services reachable in the first place turned out to be the wrong default, and my criteria for what stays public have only gotten stricter.
+I've [written before about zero-inbound-port Cloudflare Tunnel access](/blog/cloudflare-tunnel-zero-inbound-ports/); its first version covered Immich, Atlantis, and Jellyfin. After that I cut the public surface down to two hostnames. The wildcard ingress rule that made those three services reachable in the first place turned out to be the wrong default, and my criteria for what stays public have only gotten stricter.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -18,22 +18,22 @@ I've [written before about zero-inbound-port Cloudflare Tunnel access](/blog/clo
 
 A single wildcard tunnel ingress rule plus a wildcard DNS record meant any hostname declared in an IngressRoute anywhere in this repo became internet-reachable automatically, gated only by whatever Traefik middleware that route happened to declare. That is opt-out: public by default, private only if something explicitly narrows it. It fixed a real problem fast (several services weren't reachable at all), but it traded that problem for a worse one.
 
-An exposure audit of all ~46 hostnames declared at the time, cross-referenced against their Traefik middleware, confirmed the concern. Several hostnames had no Authelia gate and relied on their own app-level auth. At least one, a media-request UI, had no auth of any kind and not even basic rate limiting. Under an opt-out model, every new app and every IngressRoute added without thinking hard about exposure is public until someone notices and narrows it. Three real gaps had accumulated in less than a day of the wildcard existing.
+An exposure audit of all ~46 hostnames declared at the time, cross-referenced against their Traefik middleware, confirmed the concern. Several hostnames had no Authelia gate and relied on their own app-level auth. At least one, a media-request UI, had no auth of any kind, not even the CrowdSec bouncer. Under an opt-out model, every new app and every IngressRoute added without thinking hard about exposure is public until someone notices and narrows it. Three real gaps had accumulated in less than a day of the wildcard existing.
 
 ## The Allowlist: Two Hostnames, Everything Else LAN/VPN-Only
 
-The Cloudflare Tunnel's ingress config is now an explicit allowlist of exactly two hostnames:
+The decision made the Cloudflare Tunnel's ingress config an explicit allowlist of exactly two hostnames:
 
 - **`photos.woitzik.dev`** (Immich): family access to the photo library from outside the LAN or VPN is a real, named use case.
 - **`headscale.woitzik.dev`**: structurally required. A device re-authenticating or joining the Tailscale mesh has to reach the control plane *before* any VPN path to it exists. This is the one hostname on the list that can't be VPN-only.
 
-Every other hostname in the repo (Atlantis, Jellyfin, Vaultwarden, Nextcloud, Grafana, Vault, Authelia itself) has no Cloudflare DNS record and no tunnel ingress rule. They are reachable via LAN or the Tailscale/Headscale VPN only, through the same AdGuard split-horizon rewrite to Traefik's internal LoadBalancer that every internal client already uses. That path never touches Cloudflare or the public internet.
+Every other hostname in the repo (Atlantis, Jellyfin, Vaultwarden, Nextcloud, Grafana, Vault, Authelia itself) lost its Cloudflare DNS record and tunnel ingress rule. They became reachable via LAN or the Tailscale/Headscale VPN only, through the same AdGuard split-horizon rewrite to Traefik's internal LoadBalancer that every internal client already uses. That path never touches Cloudflare or the public internet.
 
 I checked Authelia specifically before dropping it instead of assuming. With only these two hostnames public, and neither the Headscale nor the Immich Traefik route using the Authelia forward-auth middleware, nothing publicly reachable depends on Authelia's login flow completing against a publicly resolvable hostname. Internal Authelia login is unaffected, since that path never touches Cloudflare either.
 
 ## Why Atlantis Dropped Off
 
-In [the original tunnel article](/blog/cloudflare-tunnel-zero-inbound-ports/), Atlantis was one of the three hostnames routed through Traefik with Authelia in front. It isn't anymore. The reasoning is the same default-deny instinct applied one layer further: **only one hostname on this network is structurally required to be public.**
+In the first version of [the tunnel article](/blog/cloudflare-tunnel-zero-inbound-ports/), Atlantis was one of the three hostnames, routed through Traefik with Authelia in front. It isn't anymore. The reasoning is the same default-deny instinct applied one layer further: **only one hostname on this network is structurally required to be public.**
 
 Atlantis never had a user-facing reason to be public. The requirement existed only because GitHub's webhook delivery is inbound push. [I've since removed that requirement by moving to a self-hosted GitHub Actions runner](/blog/atlantis-self-hosted-github-actions-runner/), which connects outbound instead of needing GitHub to reach in. With the runner in place, there is no argument left for Atlantis having a public hostname of any kind, allowlisted or otherwise. Vaultwarden, Nextcloud, and Grafana were never hard requirements either. All of them work through the Tailscale app from anywhere the client is installed, which is the operator experience I want.
 
@@ -43,9 +43,13 @@ Before settling on the allowlist, I'd made a narrower call about giving my AI co
 
 That held for about two weeks. Then I removed it entirely. A dedicated tunnel avoids the cross-VLAN firewall problem, but it doesn't answer the more basic question: should a control-plane web terminal, something that can run arbitrary commands against my infrastructure, be publicly routable at all, whatever sits in front of it? The host already has its own Tailscale identity, so that is the remote-access path now. The tunnel and its DNS record are gone. Sometimes the right answer to "how do I expose this more carefully" is "don't expose it."
 
+## Update (2026-12-09): What the Allowlist Looks Like Now
+
+The list didn't stay at two. Headscale left the tunnel two weeks after this decision: its TS2021 control protocol upgrades the connection in a way that neither `cloudflared` nor Traefik forwards, and Headscale's docs say running it behind a Cloudflare Tunnel isn't supported. Since 2026-08-28 `headscale.woitzik.dev` is a DNS-only record, and one TCP/443 port forward carries that single hostname to a reverse proxy in the DMZ. The tunnel today carries three hostnames, each added by its own recorded decision: `photos` (Immich), `analytics` (the tracker endpoint for this site, since 2026-08-29) and `media` (Jellyfin, back since 2026-10-19). Everything else still returns 404 at the tunnel. The principle held: nothing became public without someone deciding it should.
+
 ## The Trade-Off
 
-Away from home, everything except photos and the Tailscale control plane now requires the VPN client. That is a real convenience cost compared to "just open the URL," and it is the intended outcome. Every new service needs a deliberate decision to join the allowlist, not just an IngressRoute. That is a little extra process in exchange for a default that can't silently accumulate gaps the way the wildcard did.
+Away from home, everything except photos, the Tailscale control plane and, since the additions above, Jellyfin requires the VPN client. That is a real convenience cost compared to "just open the URL," and it is the intended outcome. Every new service needs a deliberate decision to join the allowlist, not just an IngressRoute. That is a little extra process in exchange for a default that can't silently accumulate gaps the way the wildcard did.
 
 ---
 

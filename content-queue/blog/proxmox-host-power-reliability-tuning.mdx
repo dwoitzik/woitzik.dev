@@ -10,7 +10,7 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-My whole homelab runs on one <AffiliateLink href="/go/4bv3yF1">Ryzen mini PC</AffiliateLink> and one DRAM-less consumer NVMe: every VM, LXC, and container, with no second host and no second disk to move a noisy job onto. [I've already written about the ZFS ARC deadlock a marginal PSU exposed on this exact box](/blog/zfs-arc-freeze-psu-io-deadlock/), and about [the two-tier memory-overcommit model](/blog/overcommit-guard-python-host-freeze/) that came out of it. Those weren't the only tuning decisions this hardware forced on me, just the two with the most dramatic incidents attached. Here are seven more, applied one at a time as each gap was found rather than as an upfront plan.
+My whole homelab runs on one <AffiliateLink href="/go/4bv3yF1">Ryzen mini PC</AffiliateLink> and one DRAM-less consumer NVMe that carries every VM, LXC, and container. There is no second host, and the only other disk is a slow USB archive HDD meant for backups, not for live workloads. [I've already written about the ZFS ARC deadlock a marginal PSU exposed on this exact box](/blog/zfs-arc-freeze-psu-io-deadlock/), and about [the two-tier memory-overcommit model](/blog/overcommit-guard-python-host-freeze/) that came out of it. Those weren't the only tuning decisions this hardware forced on me, just the two with the most dramatic incidents attached. Here are seven more, applied one at a time as each gap was found rather than as an upfront plan.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -53,7 +53,7 @@ fi
 
 ## Watchdog Alerts That Stop Repeating Themselves
 
-A flat rate-limited watchdog re-alerts on every check cycle for a single ongoing condition, which trains you to ignore it. I switched to escalating backoff: 15, 30, 60, 120, then 240 minutes between repeat alerts for the same condition, resetting to 15 the moment it clears. A new problem still alerts promptly; a known, unresolved one stops spamming without going silent.
+A flat rate-limited watchdog re-alerts on every check cycle for a single ongoing condition, which trains you to ignore it. I switched to escalating backoff: the first alert goes out at once, and each repeat for the same condition waits twice as long as the last, 60, 120, 240, then at most 480 minutes. The moment the condition clears, the state is dropped, so the next occurrence alerts immediately again. (The first version started at 15 minutes; routine bulk Ansible and kubectl sessions still produced too many repeats, so the steps got longer.) A new problem still alerts promptly; a known, unresolved one stops spamming without going silent.
 
 ## World-Readable Power Counters
 
@@ -61,7 +61,7 @@ The kernel's RAPL power-capping interface (`/sys/class/powercap/intel-rapl:0/ene
 
 ```
 # udev rule
-SUBSYSTEM=="powercap", ACTION=="add", RUN+="/bin/chmod -R a+r /sys%p"
+SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/chmod -R a+r /sys%p"
 ```
 
 This is a real security trade-off, and the root-only default exists for a reason. The kernel locked these counters down in 2020 after the PLATYPUS research (CVE-2020-8694) showed unprivileged energy readings can leak data through a power side channel. On a single-admin Proxmox host with no untrusted local users, and guests that can't see the host's sysfs, I accept that. On a shared machine I wouldn't; run the exporter as root or with a dedicated group instead.
@@ -72,7 +72,7 @@ This host showed sustained swap I/O under memory pressure, and every swapped pag
 
 ## None of This Was One Plan
 
-Every one of these landed incident by incident over about a week, not as a designed tuning pass. The common thread is real (one host, one disk, no headroom to hide mistakes in), but I'd rather say plainly that the timing wasn't planned than present seven separate fixes as one deliberate architecture. The LVM and `vzdump` tuning are mitigations for a hardware constraint. The actual fix would be a second disk or a second host, and I have neither.
+Every one of these landed incident by incident over about a week, not as a designed tuning pass. The common thread is real (one host, one disk, no headroom to hide mistakes in), but I'd rather say plainly that the timing wasn't planned than present seven separate fixes as one deliberate architecture. The LVM and `vzdump` tuning are mitigations for a hardware constraint. The actual fix would be a second fast disk or a second host, and I have neither.
 
 ---
 

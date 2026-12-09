@@ -1,6 +1,6 @@
 ---
 title: "Recovering Vault's Raft Data After Rebuilding the Cluster That Made It"
-description: "Restoring Vault after a full k3s rebuild: a disposable, isolated k3s node broke the unseal-key circular dependency, then the standing root token went away."
+description: "Restoring Vault after a full k3s rebuild: a disposable, isolated k3s node broke the unseal-key circular dependency, and a fresh root token took three months to retire."
 date: "2027-01-11"
 tags: ["Kubernetes", "Vault", "Security", "Homelab"]
 ---
@@ -9,7 +9,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Rebuilding [Vault with External Secrets Operator](/blog/external-secrets-operator-vault-kubernetes/) from scratch is one thing when you're setting it up for the first time. It's a different problem when Vault held real secrets for 25+ services and the cluster that created it is gone. A fresh Vault install gives you a fresh, empty secret store, which is the wrong outcome when the goal is disaster recovery, not a clean slate.
+Rebuilding [Vault with External Secrets Operator](/blog/external-secrets-operator-vault-kubernetes/) from scratch is one thing when you're setting it up for the first time. It's a different problem when Vault held the real secrets for most of the cluster's services and the cluster that created it is gone. A fresh Vault install gives you a fresh, empty secret store, which is the wrong outcome when the goal is disaster recovery, not a clean slate.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -48,7 +48,7 @@ With that single-node, network-isolated instance running, the target object came
 kubectl get secret vault-unseal-keys -n vault -o yaml > unseal-keys.yaml
 ```
 
-Never echoed, never printed to a terminal, redirected straight to a file. A small script stripped the stale metadata (`resourceVersion`, `uid`, `managedFields`), matching by field *name* only so the key material was never read, and the result was applied into the new cluster's `vault` namespace. The throwaway VM was discarded afterward. It never touched anything except a copy of already-extracted data.
+Never echoed, never printed to a terminal, redirected straight to a file. A small script stripped the stale metadata (`resourceVersion`, `uid`, `managedFields`), matching by field *name* only so the key material was never read, and the result was applied into the new cluster's `vault` namespace. The throwaway VM only ever worked on copies: the extracted datastore and the server token, read from a read-only mount of the old server's disk.
 
 ## Verifying It's Actually the Old Vault, Not a Coincidence
 
@@ -72,11 +72,13 @@ HA Enabled         true
 
 A Vault on an empty PVC reports `Initialized: false`. This one reported `true`, with the same 3-share, threshold-2 seal configuration as the old cluster, which can only come from the transplanted raft data. A sealed Vault doesn't show its Cluster ID or Raft index; those appear once it is unsealed. Applying the transplanted unseal-keys Secret and letting the [polling sidecar](/blog/vault-auto-unseal-polling-sidecar/) do its normal job unsealed it on the first attempt, and only then did `vault status` show the Cluster ID matching the pre-incident cluster. That's the same Vault continuing from where its data left off, not just "a Vault came up."
 
-## The Root Token Came Out the Same Way
+## The Root Token Did Not Come Back
 
-The root token didn't need a separate recovery path. It came out of the same preserved datastore, through the same disposable VM, under the same rule: written to a file, never displayed. What it did not do that night was go to work. A few credentials in Vault had gone stale on their own long before the disaster (a Headscale pre-auth key, a Garage access key), and those were fixed live where they were used, with the Vault copies left as written follow-ups rather than pulling the root token into the session to update them. External Secrets Operator didn't need it either: it authenticates with its own, separately scoped token, not the root token.
+The old root token was not in the preserved datastore. Unlike the unseal keys, it had never been written to a Kubernetes Secret, so there was nothing to extract. Vault has a documented answer for a lost root token: `vault operator generate-root`, which mints a fresh one from a quorum of unseal key shares, and 2 of the 3 restored shares met the threshold (the commands are further down). The new token went straight to a file, never displayed, and from there into the Kubernetes Secret External Secrets Operator authenticates with. ESO's `ClusterSecretStore` reported `Ready` right after, so every ExternalSecret in the cluster could resolve again.
 
-## Ten Days Later: No Standing Root Token at All
+That was the fast way back, not a good end state. ESO now ran on a root token.
+
+## Ten Days Later: The Root Token Leaves the Ansible Vault File
 
 The recovery left a different problem behind. By 2026-08-21 the root token had shown up in my recovery agent's own tool output four separate times, because every task that touched Vault had no narrower credential to reach for.
 
@@ -94,6 +96,8 @@ vault operator generate-root -decode=<encoded-token> -otp=<otp>
 ```
 
 On 2026-08-23 that became the only procedure. The unseal key shares stay in the encrypted Ansible Vault file, because they are the deliberate out-of-cluster root of trust that breaks the circular dependency above. A standing root token next to them is a different thing: a live, permanently privileged credential, so whoever can decrypt that file gets root on Vault immediately, with no threshold step in between. The one-time token had ended up stored in that file anyway. Before removing it, a hash comparison (neither value printed) confirmed ESO's token didn't match it, and a `lookup-self` call showed it was already invalid: revoked at some point, never removed from the file. Inert or not, it had been a live root token sitting there until it was revoked. It was deleted, nothing in the repo referenced it, and the runbook now says: when root access is genuinely needed (a policy change, an AppRole bootstrap, a Vault upgrade), generate one from the unseal keys, use it, and revoke it with `vault token revoke -self` in the same sitting.
+
+That hash check had a blind spot. It only proved ESO was not using *that* token. ESO was still authenticating with the root token minted on recovery night, and it kept doing so until 2026-11-25, when #1306 moved it to Vault's Kubernetes auth with a read-only role. So a standing root token survived for another three months, just in a different place.
 
 ## What Made This Recoverable at All
 

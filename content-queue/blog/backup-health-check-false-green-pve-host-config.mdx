@@ -159,7 +159,7 @@ This is the same family as two earlier incidents. [Velero reported every backup 
 - **The expected list comes from the source of truth, not from the backups.** Fleet from `qm list` and `pct list`, never from what the datastore happens to contain. Whatever you check against has to be able to include the thing that's missing.
 - **No `or vector(1)` (or any default-to-healthy) on a backup panel.** "No data" has to look different from green, and adopting a live dashboard into the repo is a good moment to diff for exactly this.
 - **Every textfile metric ships with a timestamp series**, so a hook that stopped running reads as stale instead of healthy.
-- **Every backup job needs a named check that watches it.** I'd have caught this in August by listing them side by side: the host-config job was the one with nothing next to it. Its unit still has no `OnFailure=` and no heartbeat; REL-076 tracks that as an open follow-up, and until it lands this job is one dead credential away from the same silent failure.
+- **Every backup job needs a named check that watches it.** I'd have caught this in August by listing them side by side: the host-config job was the one with nothing next to it. Its unit still has no `OnFailure=` and no heartbeat. The fix PR named that as an open follow-up, and until it lands this job is one dead credential away from the same silent failure.
 - **After any fix, I look at the bucket, not the log line.** `rclone lsf` on the target is the check. The script's `backup OK` only says the script thinks it worked.
 
 Most of this investigation was `journalctl`, `pvesm list` and awk at a shell prompt. If you want to get faster at that part, [The Linux Command Line\*](/go/4gEAhv9) is still the book I'd recommend.

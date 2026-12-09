@@ -10,7 +10,7 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-My whole k3s cluster runs as three VMs on one Proxmox host: a single mini PC, one NVMe disk, nothing else. That's a documented, deliberate constraint, and real zero-downtime HA isn't achievable on this hardware. What I had never measured, only assumed, was whether splitting that one host into three virtualized nodes cost more than it was worth compared with running k3s on fewer VMs or bare metal on the host. So I measured it. Short answer: the split costs a few hundred MB of RAM per VM, and both incidents I blamed on it were caused by the single shared disk.
+My whole k3s cluster runs as three VMs on one Proxmox host: a single mini PC with one NVMe disk that every VM disk lives on. That's a documented, deliberate constraint, and real zero-downtime HA isn't achievable on this hardware. What I had never measured, only assumed, was whether splitting that one host into three virtualized nodes cost more than it was worth compared with running k3s on fewer VMs or bare metal on the host. So I measured it. Short answer: the split costs a few hundred MB of RAM per VM, and both incidents I blamed on it were caused by the single shared disk.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -56,6 +56,8 @@ Giving up real fault isolation to save single-digit percent of host capacity, wh
 I'm keeping the topology as-is. The measured overhead of the split (a few hundred MB of fixed RAM per VM, negligible CPU tax under KVM hardware acceleration) is real but small, and it buys node-level fault isolation this hardware would otherwise never have. Both incidents I've had came from the single shared physical disk, and that problem already has its own, more targeted mitigations at the I/O-scheduling layer.
 
 The actionable finding is on the CPU side, not the VM count. With 87.5% of host threads committed, CPU is the tighter of the two resources, and right-sizing each VM's core allocation against the low observed utilization (11%/9%/6%) frees host-level headroom without touching the three-VM structure. That's the same kind of targeted change that [staggering VM boot order](/blog/staggered-vm-boot-load-average-147/) and [tuning etcd's CPU priority](/blog/cpu-scheduling-etcd-proxmox-units/) already paid off on this host.
+
+**Update (2026-12-09):** the numbers above are from August 2026. Since then `k3s-11` has dropped from 16 GiB to 14 GiB of RAM to stay inside the host memory budget, and the core counts are still 6/4/4, so the CPU right-sizing is still open.
 
 ---
 

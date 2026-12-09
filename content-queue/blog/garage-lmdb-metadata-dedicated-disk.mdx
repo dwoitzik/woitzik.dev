@@ -9,7 +9,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-I already wrote about [moving Garage's SQLite metadata off NFS after it corrupted from lock-delegation failures](/blog/nfs-vs-local-path-sqlite-trap/). That fix (`local-path` instead of `nfs-client`) was correct as far as it went. It ended *that specific* problem, not Garage's metadata problems in general. Garage runs my self-hosted S3-compatible store, which backs [Terraform's remote state](https://github.com/dwoitzik/homelab-infrastructure), [Velero's backup index](/blog/velero-garage-k3s-backup/), and the CNPG Postgres WAL archives. A corrupted or unavailable metadata store here doesn't just lose object listings; it stalls every Atlantis plan and apply (no state, no plan) and backup verification at the same time.
+I already wrote about [moving Garage's SQLite metadata off NFS after it corrupted from lock-delegation failures](/blog/nfs-vs-local-path-sqlite-trap/). That fix (`local-path` instead of `nfs-client`) was correct as far as it went. It ended *that specific* problem, not Garage's metadata problems in general. Garage runs my self-hosted S3-compatible store, which backs [Terraform's remote state](https://github.com/dwoitzik/homelab-infrastructure), [Velero's backup index](/blog/velero-garage-k3s-backup/), and the CNPG Postgres WAL archives. A corrupted or unavailable metadata store here doesn't just lose object listings; it stalls every Terraform plan and apply (no state, no plan) and backup verification at the same time.
 
 The second time it corrupted, the fix took two changes together: LMDB instead of SQLite, and a dedicated disk instead of `local-path`'s shared directory tree.
 
@@ -65,6 +65,8 @@ I looked at two other options for "off local-path" and rejected both. Moving to 
 I applied the disk change live via `qm set` rather than through Terraform. Atlantis's Garage API key was invalidated by the same wipe-and-reprovision, so nothing could plan or apply against any stack. The new disk attach isn't in Terraform yet. That gap is known and tracked, following the same "apply now, codify in IaC once the credential gap closes" pattern I've used for a few other emergency fixes on this host. It needs a follow-up PR before this counts as fully drift-free.
 
 The Deployment is now hard-pinned to one specific node. If that VM is ever rebuilt, the disk attach and mount have to be recreated first, or the pod won't start: `hostPath` with `type: Directory` refuses to mount a path that doesn't exist instead of silently creating an empty directory on the root disk. I'd rather have that fail loudly than run without the isolation I just built.
+
+**Update (2026-12-09):** two details have changed since. The Deployment no longer mounts the disk as a `hostPath`: since 2026-11-15 it uses a static `local` PersistentVolume for the same directory, pinned to the same node through the PV's node affinity, so the pod passes the Pod Security baseline profile. And since 2026-11-12 the six-hourly snapshots go to `metadata_snapshots_dir` on the archive HDD instead of the NVMe, because each one is a full copy of the LMDB file (about 550 MB). The disk attach is still not in Terraform.
 
 ---
 

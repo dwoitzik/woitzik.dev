@@ -11,13 +11,13 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 Migrating a Proxmox VE host's root filesystem from a thick LVM volume to a thin-provisioned pool, live, is a well-understood procedure: sync the running root to a new logical volume, verify, swap, reboot. I'd already fixed the groundwork for it. `proxmox-boot-tool` was failing silently because `/etc/kernel/proxmox-boot-uuids` didn't exist, and `/etc/kernel/cmdline` was missing entirely, so the bootloader was quietly falling back to whatever the running kernel's command line happened to be. That included two boot parameters (`processor.max_cstate=1 idle=nomwait`) that a previous investigation had tested and explicitly reverted for making idle temperatures worse, yet they were still active. Both got cleaned up before the migration reboot.
 
-All of this ran on the same single physical [mini PC host\*](/go/4bv3yF1) that later needed a full [Tier-1 data verification pass](/blog/proxmox-pbs-restore-tier1-data-verification/). One host, no IPMI, no out-of-band console: if SSH broke during any of this, physical access was the only way back in.
+All of this ran on the same single physical [mini PC host\*](/go/4bv3yF1) whose data I had just pulled out and checked in a [Tier-1 data verification pass](/blog/proxmox-pbs-restore-tier1-data-verification/). One host, no IPMI, no out-of-band console: if SSH broke during any of this, physical access was the only way back in.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
 ## The Mistake: rsync Doesn't Know What a FUSE Mount Is
 
-The final sync step before the LVM swap was a recursive copy of the live root to the new logical volume. `rsync -a /` treats every path under `/` as ordinary files to copy. It has no idea that `/etc/pve` isn't a real directory on disk. It's `pmxcfs`, Proxmox's cluster filesystem, a FUSE mount over a directory that should be empty on the underlying root; the real data lives in `/var/lib/pve-cluster/config.db` and gets rendered into `/etc/pve` at runtime.
+The final sync step before the LVM swap copied the live root to the new logical volume with `rsync --delete`, one top-level directory at a time. A recursive copy of `/etc` treats every path under it as ordinary files. It has no idea that `/etc/pve` isn't a real directory on disk. It's `pmxcfs`, Proxmox's cluster filesystem, a FUSE mount over a directory that should be empty on the underlying root; the real data lives in `/var/lib/pve-cluster/config.db` and gets rendered into `/etc/pve` at runtime.
 
 The rsync copied `/etc/pve`'s live, FUSE-rendered contents as real, static files onto the new root. On the next boot, `pve-cluster.service` tried to mount its FUSE filesystem over a directory that was no longer empty, and crash-looped.
 
@@ -56,7 +56,7 @@ Post-reboot verification of the LVM-thin migration turned up one more thing: the
 
 ## The Actual Lesson
 
-`rsync` skips nothing by convention. `rsync -a /` (or any bare `/` source) copies every mounted filesystem underneath it unless you pass `-x` (`--one-file-system`) or explicit excludes for every FUSE and virtual mountpoint on the host: `/etc/pve`, `/proc`, `/sys`, `/dev`, `/run`. On a host without IPMI, that exclusion list is the difference between a routine live migration and an SSH lockout with physical access as the only way out. It is the same host-level fragility that turned [a restored scratch VM's inherited config flag](/blog/onboot-scratch-vm-io-storm-network-conflict/) into a full network conflict a few weeks later.
+`rsync` skips nothing by convention. Any source that contains a mountpoint, whether that is `/` or just `/etc`, gets copied together with every mounted filesystem underneath it unless you pass `-x` (`--one-file-system`) or explicit excludes for every FUSE and virtual mountpoint on the host: `/etc/pve`, `/proc`, `/sys`, `/dev`, `/run`. On a host without IPMI, that exclusion list is the difference between a routine live migration and an SSH lockout with physical access as the only way out. It is the same host-level fragility that turned [a restored scratch VM's inherited config flag](/blog/onboot-scratch-vm-io-storm-network-conflict/) into a full network conflict later in the same recovery.
 
 ---
 

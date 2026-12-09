@@ -21,17 +21,19 @@ I also considered scanning those two remotely, with a Layer-3-only scan from an 
 
 ## DaemonPoll, Not ServerPoll
 
-Scanopy offers two connection modes: DaemonPoll, where the daemon connects outbound to the server and nothing ever reaches in to it, and ServerPoll, where the server connects inbound to the daemon on a fixed port. Upstream's docs suggest ServerPoll for DMZ deployments "where the daemon cannot make outbound connections." That doesn't describe my DMZ: the box already makes narrow, deliberate outbound connections (to CrowdSec's central API, for one). And DaemonPoll is the safer direction regardless, because nothing ever initiates a connection *into* the DMZ daemon from anywhere else on the network. I run DaemonPoll everywhere, including the two internal VLANs, where DaemonPoll is upstream's default anyway.
+Scanopy offers two connection modes: DaemonPoll, where the daemon connects outbound to the server and nothing ever reaches in to it, and ServerPoll, where the server connects inbound to the daemon on a fixed port. Upstream's docs suggest ServerPoll for DMZ deployments "where the daemon cannot make outbound connections." That doesn't describe my DMZ: the box already makes narrow, deliberate outbound connections (to CrowdSec's central API, for one). And DaemonPoll is the safer direction regardless, because nothing ever initiates a connection *into* the DMZ daemon from anywhere else on the network. I chose DaemonPoll for every daemon, including the two internal VLANs, where DaemonPoll is upstream's default anyway.
 
 ## No `privileged: true`, No Docker-Socket Mount
 
 Upstream's `docker-compose.yml` runs the daemon with `privileged: true` and a read-only Docker-socket bind mount. The socket is there so the daemon can tag which container sits behind a discovered open port. Neither is required for the scanning itself: ARP discovery and raw TCP port scanning need the `NET_RAW` and `NET_ADMIN` capabilities, not full privileged mode.
 
 ```yaml
-# what I run instead of upstream's default
-cap_add:
-  - NET_RAW
-  - NET_ADMIN
+# the daemon's container securityContext, instead of upstream's default
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: ["ALL"]
+    add: ["NET_RAW", "NET_ADMIN"]
 # no privileged: true
 # no /var/run/docker.sock mount
 ```
@@ -40,7 +42,7 @@ A read-only Docker-socket bind mount is still full Docker API access. The `:ro` 
 
 ## The Narrowest Firewall Rule Per Daemon, No WAN Exposure at All
 
-The management and DMZ daemons were set up to reach the central server through a dedicated LoadBalancer Service whose `loadBalancerSourceRanges` allow only those two hosts' addresses, matched by equally narrow MikroTik forward rules: one source host, one destination, one port. Unlike Headscale's deliberate public exposure, [one of exactly two hostnames on my public allowlist](/blog/public-exposure-allowlist-two-hostnames/), this has no public or WAN-facing component. It's internal by design and should stay that way. A topology scanner reachable from the internet would hand an attacker a map of everything else worth attacking.
+The management and DMZ daemons were set up to reach the central server through a dedicated LoadBalancer Service whose `loadBalancerSourceRanges` allow only those two hosts' addresses, matched by equally narrow MikroTik forward rules: one source host, one destination, one port. Unlike Headscale's deliberate public exposure (it's on [my explicit public allowlist](/blog/public-exposure-allowlist-two-hostnames/) because devices must reach it before the VPN is up), this has no public or WAN-facing component. It's internal by design and should stay that way. A topology scanner reachable from the internet would hand an attacker a map of everything else worth attacking.
 
 ## Consequences Worth Knowing If You Copy This
 

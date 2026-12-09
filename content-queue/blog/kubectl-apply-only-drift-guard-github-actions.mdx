@@ -29,7 +29,7 @@ I considered the more thorough-sounding fix, bringing every standalone CronJob, 
 
 ### Why a Scheduled GitHub Actions Job, Not an In-Cluster CronJob
 
-The [self-hosted runner I'm already building for Atlantis](/blog/atlantis-self-hosted-github-actions-runner/) already has network access to the apiserver, so this piggybacks on it rather than adding a new piece of infrastructure. Running the check from outside the cluster is also closer to what it verifies: "is this really live," not "does a pod inside the cluster agree it's live." That distinction matters when the apiserver itself, or the cluster's own alerting path, is what's broken.
+The [self-hosted runner that replaced Atlantis's public webhook](/blog/atlantis-self-hosted-github-actions-runner/) already has network access to the apiserver, so this piggybacks on it rather than adding a new piece of infrastructure. Running the check from outside the cluster is also closer to what it verifies: "is this really live," not "does a pod inside the cluster agree it's live." That distinction matters when the apiserver itself, or the cluster's own alerting path, is what's broken.
 
 ### Credential Scoping
 

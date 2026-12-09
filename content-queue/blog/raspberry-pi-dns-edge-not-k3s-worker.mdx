@@ -1,6 +1,6 @@
 ---
 title: "Why My Raspberry Pis Stay Out of the k3s Cluster (Even as Workers)"
-description: "k3s-agent sat disabled on both my DNS Raspberry Pis for months. Why they stay single-purpose DNS boxes, and why one gets Headscale instead of a cluster role."
+description: "k3s-agent sat installed but disabled on both my DNS Raspberry Pis. Why they stay single-purpose DNS boxes, and why one gets Headscale instead of a cluster role."
 date: "2027-01-22"
 tags: ["Homelab", "Networking", "DNS", "Kubernetes"]
 ---
@@ -10,7 +10,7 @@ import AffiliateLink from "@components/AffiliateLink.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Both of my <AffiliateLink href="/go/4wNS0oI">Raspberry Pi 4Bs</AffiliateLink>, the pair running [AdGuard Home and Unbound in an active/passive Keepalived setup](/blog/unbound-adguard-keepalived-homelab/), have had `k3s-agent` installed for months. Disabled, never joined, just sitting there. Nobody had made an actual decision about it; it was left over from an earlier "maybe the Pis should do double duty" attempt that never got finished one way or the other. During a recovery pass I finally had to answer the question directly: should these boxes be k3s workers, or not?
+Both of my <AffiliateLink href="/go/4wNS0oI">Raspberry Pi 4Bs</AffiliateLink>, the pair running [AdGuard Home and Unbound in an active/passive Keepalived setup](/blog/unbound-adguard-keepalived-homelab/), had `k3s-agent` installed. Disabled, never joined, just sitting there. Nobody had made an actual decision about it; it was left over from an earlier "maybe the Pis should do double duty" attempt that never got finished one way or the other. During a recovery pass I finally had to answer the question directly: should these boxes be k3s workers, or not?
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -30,12 +30,28 @@ And I don't need the compute. My two k3s VM workers already provide plenty of wo
 
 ## Decision: DNS/Edge Only, Uninstall Instead of Disable
 
-Both Pis stay out of k3s entirely: no control-plane role, no agent role. Their job stays DNS (AdGuard + Unbound) plus light, non-critical Docker workloads, same as documented in [the DNS hardening writeup](/blog/raspberry-pi-edge-hardening-watchdog-fail2ban-nftables/). The dormant `k3s-agent` install gets **uninstalled**, not left disabled. An unused install is attack surface and confusion for no benefit, and "disabled" isn't the same thing as "gone."
+Both Pis stay out of k3s entirely: no control-plane role, no agent role. Their job stays DNS (AdGuard + Unbound) plus light, non-critical Docker workloads, same as documented in [the DNS hardening writeup](/blog/raspberry-pi-edge-hardening-watchdog-fail2ban-nftables/). The dormant `k3s-agent` install gets **removed**, not left disabled. An unused install is attack surface and confusion for no benefit, and "disabled" isn't the same thing as "gone."
 
-```bash
-# rpi1, rpi2 - remove the dormant install, don't just leave it disabled
-/usr/local/bin/k3s-agent-uninstall.sh
+The obvious tool for that, `k3s-agent-uninstall.sh`, is the wrong one on these boxes: it calls `k3s-killall.sh`, which rewrites iptables underneath the Docker containers serving DNS. Since the agent never ran, deleting its files is the whole uninstall, so the Ansible role for the Pis does exactly that:
+
+```yaml
+- name: Remove the k3s agent install
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/systemd/system/k3s-agent.service
+    - /etc/systemd/system/k3s-agent.service.env
+    - /usr/local/bin/k3s
+    - /usr/local/bin/k3s-killall.sh
+    - /usr/local/bin/k3s-agent-uninstall.sh
+    - /etc/rancher
+    - /var/lib/rancher
+    - /var/lib/kubelet
+    - /var/lib/cni
 ```
+
+Before deleting anything, the role asserts that no k3s path is still mounted, and stops the unit if it exists.
 
 If Pi compute is ever needed for cluster workloads, the prerequisite is USB-SSD boot on both Pis first. That is a real hardware migration, not a config flag, followed by a multi-night stable baseline before trusting anything critical to it, and then joining as workers only, never control-plane. Given the two k3s VM workers' current utilization, I'm not close to needing that.
 
@@ -48,6 +64,8 @@ That is consistent with "keep the Pis out of k3s." Joining a k3s cluster means s
 The reasoning for moving Headscale specifically: my whole homelab runs on a single physical Proxmox host, and there's no getting around that being a single point of failure for everything k3s-hosted, Headscale included. Of the two candidates worth moving off that host, Headscale and Vaultwarden, I picked Headscale. Vaultwarden holds Tier-1 password data and already has a proven Velero backup and restore path; a botched live migration of real vault data costs far more than moving it off the host would gain. Headscale's dataset is small, SQLite-backed, and cheap to verify via backup and restore. Losing it temporarily means new device registrations and network map updates pause; existing Tailscale peers keep their connections to each other. Lower blast radius if the migration goes wrong, and more value from being reachable independently of the one host most likely to need a reboot, including when I need remote access to fix that host.
 
 **Status: decided, not yet executed.** This is the plan, not a completed migration. I haven't partitioned the SSD, migrated the SQLite database, or cut DNS over yet, and I'm not going to claim otherwise. Headscale gates remote access to this entire network; that's Tier-1-adjacent enough to deserve its own careful, verified pass, not something to rush into the same session as the decision.
+
+**Update (2026-12-09):** that migration never happened in this form. Headscale still runs in k3s. Instead, `rpi-srv-02` (which now boots from its USB SSD) holds a warm standby for both Headscale and Vaultwarden, kept current by continuous replication, with manual failover. A failover was rehearsed with real tailnet clients on 2026-11-27.
 
 ---
 

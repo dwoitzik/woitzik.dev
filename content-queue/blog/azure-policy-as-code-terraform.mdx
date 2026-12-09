@@ -21,7 +21,7 @@ The two mechanisms complement each other. Terraform modules make the correct con
 
 ## Custom Policy Definitions
 
-Azure ships hundreds of built-in policy definitions. The ones worth authoring yourself encode your own architecture decisions. Built-ins exist for public network access on storage, but usually with defaults and parameters that don't match your design, and a custom definition lets you state exactly what your Hub & Spoke requires, for example that every Storage Account disables public network access:
+Azure ships well over a thousand built-in policy definitions. The ones worth authoring yourself encode your own architecture decisions. Built-ins exist for public network access on storage, but usually with defaults and parameters that don't match your design, and a custom definition lets you state exactly what your Hub & Spoke requires, for example that every Storage Account disables public network access:
 
 ```hcl
 resource "azurerm_policy_definition" "deny_public_storage" {
