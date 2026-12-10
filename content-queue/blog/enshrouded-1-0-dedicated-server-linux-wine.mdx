@@ -7,7 +7,7 @@ tags: ["Homelab", "Debugging", "Ansible", "Networking"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
-After Enshrouded 1.0, my Linux-hosted dedicated server went down because of its own updater. `steamcmd +app_update 2278520 validate` reported success, deleted 24 game files including `enshrouded_server.exe`, and left systemd crash-looping on a binary that no longer existed. The fix has three parts: always request the Windows depot, give Steamworks a client install directory, and only update when Steam's public buildid has actually changed.
+After Enshrouded 1.0, my Linux-hosted dedicated server went down during an update. `steamcmd +app_update 2278520 validate` reported success, deleted 24 game files including `enshrouded_server.exe`, and left systemd crash-looping on a binary that no longer existed. The fix has three parts: always request the Windows depot, give Steamworks a client install directory, and only update when Steam's public buildid has actually changed.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -15,7 +15,7 @@ After Enshrouded 1.0, my Linux-hosted dedicated server went down because of its 
 
 The Enshrouded dedicated server is a free SteamCMD app (`2278520`). Keen Games only ships a Windows build. I run it on the same DMZ LXC as my Minecraft server (`ct-dmz-games-01`, VLAN 30), natively under Wine, managed by an Ansible role. I considered the `mornedhels/enshrouded-server` Docker image, which bundles SteamCMD and auto-updates, and decided against it. For a stateful game server I prefer a systemd unit I can read over an image I can't.
 
-The unit is short, but every environment line in it is there because something broke without it:
+The unit is short, and every environment line in it went in after something broke:
 
 ```ini
 [Service]
@@ -34,7 +34,7 @@ Restart=on-failure
 RestartSec=15
 ```
 
-`xvfb-run` is there because the binary expects a display even when headless, and Wine aborts without one. `ExecStop=wineserver -k` is there because the Wine session ignores SIGTERM: before I added it, every deploy sat in `deactivating` for the full 90 seconds until systemd sent SIGKILL. `WINEFSYNC=1`/`WINEESYNC=1` fixed a tick problem I'll get to below.
+`xvfb-run` is there because the binary expects a display even when headless, and Wine aborts without one. `ExecStop=wineserver -k` is there because the Wine session ignores SIGTERM: before I added it, every deploy sat in `deactivating` for the full 90 seconds until systemd sent SIGKILL. I added `WINEFSYNC=1`/`WINEESYNC=1` for a tick problem I'll get to below. Whether this Wine build reads them at all is doubtful.
 
 Reachability follows the same pattern as Minecraft. The MikroTik forward chain ends in `fwd_99_drop_all`, so LAN players get two explicit UDP accept rules placed in front of it, managed in Terraform like the rest of the [zero-trust firewall](/blog/mikrotik-zero-trust-firewall-terraform/):
 
@@ -65,14 +65,14 @@ wine: failed to open ".../enshrouded_server.exe": c0000135
 
 `c0000135` is `STATUS_DLL_NOT_FOUND`, so the line reads like a missing DLL. It wasn't one: the executable itself was gone.
 
-The real story was in Steam's content log. On 2026-10-21 the depot configuration for app `2278520` changed:
+The real story was in Steam's content log. On 2026-10-21 it recorded a new depot list for app `2278520`:
 
 ```text
 AppID 2278520 config changed : added depots 1006
 AppID 2278520 config changed : removed depots 1004,2278521
 ```
 
-Before the change, my Linux SteamCMD mounted depot `1004` (the Windows redistributable) and `2278521` (the game content). After it, a Linux client mounts exactly one depot: `1006`, the 111 MB Linux Steamworks redistributable. SteamCMD then "updated" the install to match that depot list:
+With the Windows platform forced, SteamCMD mounts depot `1004` (the Windows redistributable) and `2278521` (the game content). Without it, a Linux client mounts exactly one depot: `1006`, the 111 MB Linux Steamworks redistributable. SteamCMD then "updated" the install to match that depot list:
 
 ```text
 AppID 2278520 starting commit from ".../steamapps/downloading/2278520" to
@@ -81,7 +81,9 @@ AppID 2278520 starting commit from ".../steamapps/downloading/2278520" to
 
 Four runtime files updated, 24 game files deleted, exit status success.
 
-I checked the current depot list against Steam's public app info (via the steamcmd.net API, since SteamDB blocks scripted requests). It matches what my log recorded. The app's `oslist` is `windows`. Depot `2278521` is flagged `oslist: windows` and is about 8 GB (8,049,323,351 bytes for public build 27235125 in December 2026). Depot `1006` is flagged `linux`, is 111,284,048 bytes, and comes from the Steamworks SDK redistributable app, not from Enshrouded itself. There is no Linux content depot. What I could not confirm from a public source is when the content depot's OS flag changed. My evidence for 2026-10-21 is the content log on my own server.
+I checked the current depot list against Steam's public app info (via the steamcmd.net API, since SteamDB blocks scripted requests). It matches what my log recorded. The app's `oslist` is `windows`. Depot `2278521` is flagged `oslist: windows` and is about 8 GB (8,049,323,351 bytes for public build 27235125, checked 2026-12-10). Depot `1006` is flagged `linux`, is 111,284,048 bytes, and comes from the Steamworks SDK redistributable app, not from Enshrouded itself. There is no Linux content depot.
+
+At first I read the two `config changed` lines as Steam changing the depots on 10-21. The evidence doesn't support that. My first commit for this server, on 10-19, already says the Linux depot returns about 100 MB and no executable, and the upstream `mornedhels/enshrouded-server` image has forced the Windows platform since its first commit in January 2024. The log removes exactly the two Windows depots and adds exactly the one Linux depot. That is what one SteamCMD run without the Windows flag produces, and the corrected run with the flag logged the inverse, `removed depots 1006`. Steam didn't have to change anything. Which run went out without the flag, I honestly don't know anymore. The scheduled update script had `+@sSteamCmdForcePlatformType windows` from its first commit.
 
 Two things made this harder to see than it should have been:
 
@@ -90,7 +92,7 @@ Two things made this harder to see than it should have been:
 
 ## Fix 1: Always Request the Windows Depot
 
-The only variant that mounts the content depot from a Linux host is forcing the platform type before `app_update`. It's also what most Linux hosting guides for this server use. My role already did this for the initial install. The scheduled update path didn't, and that was the bug.
+The only variant that mounts the content depot from a Linux host is forcing the platform type before `app_update`. It's also what most Linux hosting guides for this server use. My role did this from the start, in the initial install and in the scheduled update script. Every SteamCMD call in the role, including the buildid check below, now forces the platform:
 
 ```bash
 runuser -u "$user" -- "$steamcmd" \
@@ -101,7 +103,7 @@ runuser -u "$user" -- "$steamcmd" \
   +quit
 ```
 
-The Ansible install path also asserts that the binary exists after the download, so a run that gets the wrong depot fails instead of reporting `changed`:
+The Ansible install path also asserts that the binary exists after the download, so a first install that gets the wrong depot fails instead of reporting `changed`. That only covers the first install: the download task is skipped once the exe exists, and the update script below checks only that the appmanifest survives. A run without the flag most likely still leaves an appmanifest behind, so that check probably wouldn't have caught the original failure. I haven't tested it, and an exe check in the update script is still missing.
 
 ```yaml
 - name: Fail when the server binary is missing after download
@@ -113,7 +115,7 @@ The Ansible install path also asserts that the binary exists after the download,
       depot instead of the Windows one
 ```
 
-I also looked at `DepotDownloader` as a fallback for fetching the content depot directly, and rejected it. The old Linux manifest is no longer served to anonymous accounts (HTTP 401), and the platform override solves the problem properly anyway.
+I also looked at `DepotDownloader` as a fallback for fetching the content depot directly, and rejected it. There is no Linux content depot to fall back to (the only Linux depot, `1006`, is the Steamworks redistributable), and the platform override solves the problem properly anyway.
 
 ## Fix 2: Give Steamworks a Client Directory
 
@@ -138,7 +140,7 @@ The 1.0 binary initializes Steamworks before it does anything else. Under Wine o
     - "{{ enshrouded_home }}/.steam/steam/steamclient.so"
 ```
 
-This mirrors what the upstream Proton image does with its own SDK links. I didn't switch to Proton, which is upstream's recommended path for 1.0. Native Wine reaches `HostOnline` with the same content once Steamworks finds its directory, and changing the runtime would throw away the fsync tuning that fixed my tick stalls. If the native build starts rejecting client versions, I'll revisit that.
+This mirrors what the upstream Proton image does with its own SDK links. I didn't switch to Proton, which is upstream's recommended path for 1.0. Native Wine reaches `HostOnline` with the same content once Steamworks finds its directory, and a runtime change is a bigger blast radius than a missing client directory. If the native build starts rejecting client versions, I'll revisit that.
 
 ## Fix 3: Update on Buildid Change, Not on a Timer
 
@@ -191,7 +193,7 @@ This is separate from the depot story, but anyone running this server under Wine
 [server] Bad Performance ~20,000 us
 ```
 
-That residual line is a known property of the Wine layer (upstream `mornedhels/enshrouded-server` issue #202). What was not intrinsic: without a fast sync primitive, Wine serializes every thread wait through the single wineserver socket. With two players that produced 130 ms tick peaks and packet loss, while the host CPU sat half idle. `WINEFSYNC=1` and `WINEESYNC=1` on the unit removed the stalls. To verify they're actually set on the running process:
+That residual line is a known property of the Wine layer (upstream `mornedhels/enshrouded-server` issue #202). The worse problem was 130 ms tick peaks and packet loss with two players, while the host CPU sat half idle. My explanation at the time: without a fast sync primitive, Wine serializes every thread wait through the single wineserver socket. So I set `WINEFSYNC=1` and `WINEESYNC=1` on the unit, and the stalls went away. I no longer think the variables did that. Upstream Wine 10.0 has no esync or fsync code (Valve's Proton fork has it), the role installs Debian's `wine` packages from the normal repository, and Debian 13's `10.0~repack-6` adds no sync patch. So the server's Wine most likely ignores both variables. I haven't run `wine --version` on the container to confirm it, and what actually ended the stalls I don't know. This shows whether the variables are set on the running process, not whether Wine reads them:
 
 ```bash
 tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value enshrouded)/environ
@@ -201,7 +203,7 @@ The LXC is deliberately not CPU-capped. Host CPU pressure `full` sits at 0, so a
 
 ## What I Check Now
 
-- **SteamCMD's exit status means nothing on its own.** Success here meant "the install matches the depot list Steam gave me," and that list was empty of game content. I assert the binary exists and the appmanifest survives after every run.
+- **SteamCMD's exit status means nothing on its own.** Success here meant "the install matches the depot list Steam gave me," and that list was empty of game content. The first install asserts the binary exists, and the update script checks that the appmanifest survives. An exe check after every update is the piece still missing.
 - **The content log is the first place to look.** The two `config changed` lines explained the outage completely. The SteamCMD console output didn't mention it.
 - **A change detector has to read the source that changes.** Comparing two local values that only SteamCMD updates is a check that can never fire. The remote buildid is the only real input.
 - **Poll faster than the client update window.** Clients update through Steam within minutes of a promotion, so a server that checks hourly is wrong for up to an hour after every release.
