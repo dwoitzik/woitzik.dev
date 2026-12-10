@@ -2,7 +2,7 @@
 title: "Postgres 16→18: Why You Can't Just Swap the Image"
 description: "Moving two Postgres StatefulSets from 16 to 18 on k3s: a fresh PVC, pg_dump and psql, a new mount layout in the PG18 image, and a role pg_dump never exports."
 date: "2026-10-04"
-updated: "2026-11-04"
+updated: "2026-12-10"
 tags: ["Kubernetes", "PostgreSQL", "Homelab", "Migration"]
 ---
 
@@ -52,13 +52,15 @@ kubectl exec -n apps postgres-nextcloud-0 -- \
 
 The dump contains the schema and data of that one database. It does **not** contain roles: roles are cluster-wide objects, and only `pg_dumpall --globals-only` exports them. That detail comes back below.
 
-As a second recovery path I took a Velero on-demand backup (`nextcloud-pg-pre18`) before changing anything:
+I also took a Velero on-demand backup (`nextcloud-pg-pre18`) before changing anything:
 
 ```bash
 velero backup create nextcloud-pg-pre18 \
   --include-namespaces apps \
   --selector app=postgres-nextcloud
 ```
+
+That backup was weaker than it looks. In this cluster only the daily Velero Schedule sets `defaultVolumesToFsBackup: true`; the server has no such default, and the postgres pods carry no `backup.velero.io/backup-volumes` annotation. An on-demand backup created like this holds the Kubernetes objects, not the volume contents. To include the data it needs `--default-volumes-to-fs-backup` (or the pod annotation). The real copies of the data were the old volume and the dump file.
 
 ### Step 2: Fresh PVC, New Image
 
@@ -155,7 +157,7 @@ For custom-format dumps (`pg_dump -Fc`), `pg_restore --list` reads only the tabl
 
 ## Rollback and Cleanup
 
-Rollback stayed trivial the whole time: point the StatefulSet back at the old PVC and revert the image tag. Nothing was deleted until both apps had run cleanly on PG18 for more than a day. Then the old PG16 PVCs came out of the manifests, and Velero's daily backup covers recovery from there.
+Rollback stayed trivial the whole time: point the StatefulSet back at the old PVC and revert the image tag. Nothing was deleted until both apps had run cleanly on PG18 for almost a day (#257 merged on 4 July at 21:27 UTC, the cleanup #278 on 5 July at 20:40 UTC). Then the old PG16 PVCs came out of the manifests, and Velero's daily backup covers recovery from there.
 
 ## What I'd Change
 
