@@ -2,7 +2,7 @@
 title: "AdGuard Home + Unbound: DNS Filtering Without Upstream Leaks"
 description: "AdGuard Home sends every DNS query to one public resolver by default. Unbound as a local recursive resolver keeps your full query history off any single provider."
 date: "2026-11-15"
-updated: "2026-11-25"
+updated: "2026-12-10"
 tags: ["Networking", "DNS", "AdGuard", "Homelab"]
 ---
 
@@ -10,7 +10,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Out of the box, AdGuard Home forwards every query it doesn't block to a single public resolver: Quad9 over DNS-over-HTTPS in current releases, and in plenty of homelab setups `8.8.8.8` or `1.1.1.1` over plain DNS. Every lookup (every website, every API call, every telemetry ping) ends up in one provider's logs. Unbound resolves recursively instead: it walks the DNS hierarchy from the root servers down and caches results locally, so no single upstream sees your complete query history. This same AdGuard instance also answers the internal wildcard names behind [cert-manager's TLS automation](/blog/cert-manager-wildcard-k3s-cloudflare/), so filtering and resolution are one control point in this network.
+Out of the box, AdGuard Home forwards every query it doesn't block to a single public resolver: Cloudflare over DNS-over-HTTPS since AdGuard Home v1.0.0 (November 2026; Quad9 before that), and in plenty of homelab setups `8.8.8.8` or `1.1.1.1` over plain DNS. Every lookup (every website, every API call, every telemetry ping) ends up in one provider's logs. Unbound resolves recursively instead: it walks the DNS hierarchy from the root servers down and caches results locally, so no single upstream sees your complete query history. This same AdGuard instance also answers the internal wildcard names behind [cert-manager's TLS automation](/blog/cert-manager-wildcard-k3s-cloudflare/), so filtering and resolution are one control point in this network.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -24,7 +24,7 @@ upstream_dns:
   - 1.1.1.1
 ```
 
-Every query goes to Google or Cloudflare. Over plain DNS, your ISP sees the queries too, because they travel as cleartext UDP on port 53. DNS-over-HTTPS (or AdGuard's Quad9 default) encrypts them in transit, so the ISP only sees a connection to the resolver's IP, but the resolver itself still sees every name you look up. Google Public DNS keeps temporary logs with your IP address for 24 to 48 hours; Cloudflare's 1.1.1.1 deletes logs containing IP addresses within 25 hours. Better than nothing, but your full query history still sits with one company.
+Every query goes to Google or Cloudflare. Over plain DNS, your ISP sees the queries too, because they travel as cleartext UDP on port 53. DNS-over-HTTPS (or AdGuard's DoH default) encrypts them in transit, so the ISP only sees a connection to the resolver's IP, but the resolver itself still sees every name you look up. Google Public DNS keeps temporary logs with your IP address for 24 to 48 hours; Cloudflare's 1.1.1.1 deletes logs containing IP addresses within 25 hours. Better than nothing, but your full query history still sits with one company.
 
 Unbound talks to the root, TLD, and authoritative servers directly. Each of them only sees the queries for its own part of the tree, and with `qname-minimisation` enabled, the root and TLD servers see only as much of each name as they need. The trade-off is that these queries go out unencrypted, so your ISP can see them. Recursion removes the single third party with your whole history; it does not hide DNS traffic from your ISP.
 
@@ -110,7 +110,7 @@ AdGuard Home handles filtering (ads, trackers, malware domains). Unbound handles
 
 Recursive resolution is slower for cold queries: Unbound has to walk the DNS hierarchy, which typically adds tens of milliseconds and can reach a few hundred for distant or slow authoritative servers. Cached queries are faster than any public resolver, because the answer comes from memory on the Pi instead of a network round-trip. I have not benchmarked my own setup against a forwarding config, so there is no latency table here. `dig` prints a `Query time` line; running the same name twice against your resolver shows the cold and cached cases directly.
 
-The slow case worth watching is a name that never resolves. In July 2026, after the move to k3s, the 7-day DNS query volume on the Pis was about 45x what it had been before (roughly 1.8M queries instead of 40k). One cause was a leftover DHCP search domain, `home.lan`: every lookup with that suffix recursed all the way to the root and failed, at around 341 ms each. Unbound now answers it locally with an empty static zone:
+The slow case worth watching is a name that never resolves. In July 2026, after the move to k3s, the 7-day DNS query volume on the Pis was about 45x what it had been before (roughly 1.8M queries instead of 40k). One cause was a leftover search domain, `home.lan`, which the k3s VMs got from the Proxmox node's DNS settings through cloud-init (not from DHCP, as I first assumed): every lookup with that suffix recursed all the way to the root and failed, at around 341 ms each. Unbound now answers it locally with an empty static zone:
 
 ```
     local-zone: "home.lan." static
@@ -142,7 +142,7 @@ Run the `dig` test after any resolver change. A config that looks like it valida
 
 The two Raspberry Pis run active/passive behind a Keepalived virtual IP (10.0.20.5), and clients point at the VIP, so a node failure is transparent to them. The full VRRP setup (config, priorities, failover timing) is covered in [the HA DNS architecture piece](/blog/unbound-adguard-keepalived-homelab/); this article assumes that failover layer exists and focuses on what sits behind it: recursive, non-leaking DNS instead of a forwarder to a public resolver.
 
-Keepalived only moves the VIP when the node or the Keepalived process itself stops sending VRRP advertisements, which takes about 3 to 4 seconds to detect. It does not watch Unbound. A crashed Unbound container is restarted by the autoheal container described in the HA article, not failed over.
+Keepalived only moves the VIP when the node or the Keepalived process itself stops sending VRRP advertisements, which takes about 3 to 4 seconds to detect. Since #1042 (November 2026) a `chk_dns` track script also moves the VIP when AdGuard or Unbound on the active Pi stops answering, see the HA article. A crashed Unbound container is first restarted by autoheal.
 
 ## Monitoring DNS
 

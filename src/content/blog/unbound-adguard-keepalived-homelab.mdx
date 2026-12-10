@@ -2,7 +2,7 @@
 title: "HA DNS for Homelab: Unbound + AdGuard Home + Keepalived on Raspberry Pi"
 description: "A two-node recursive DNS stack on Raspberry Pi with ad filtering, automatic config sync, and transparent failover, fully managed with Ansible."
 date: "2026-06-27"
-updated: "2026-12-09"
+updated: "2026-12-10"
 tags: ["Homelab", "Networking", "DNS"]
 ---
 
@@ -14,7 +14,7 @@ DNS is the most critical service in any network. If it goes down, nothing works:
 
 This is the DNS architecture running on two Raspberry Pi 4B edge nodes ([starter set\*](/go/4wNS0oI)) in my homelab: Unbound as a recursive resolver, AdGuard Home for filtering, and Keepalived for automatic failover. The whole stack is managed with Ansible. If you're building this today, go straight for the [Raspberry Pi 5\*](/go/4wETNfv), which has a much faster CPU than the 4B.
 
-> **Update (November 2026):** The code blocks below now match the Ansible roles in the repo. The earlier version had a container healthcheck that queried port 5335 inside the container (Unbound listens on 53 there, so it could never pass), an empty `forward-zone` block, and a DNSSEC trust-anchor line that the real config did not have at the time. That last one mattered: without a trust anchor, Unbound does not validate DNSSEC. Checked live on 2026-11-04, `dnssec-failed.org` resolved with `NOERROR` and no answer carried the `ad` flag. On 2026-11-05 the role got the trust-anchor line plus a `domain-insecure` entry for `fritz.box`, and `cache-min-ttl` went from 300 to 60. See [the DNSSEC section](#dnssec-validation) below.
+> **Update (November 2026):** The code blocks below now match the Ansible roles in the repo. The earlier version had a container healthcheck that could never pass: the image ships ldns's `dig`, which rejects `+short` with `Unsupported argument after '+'`. It also named port 5335, which does not exist inside the container, but this `dig` silently ignores `-p` after the server, so the port was never the reason. The earlier version also had an empty `forward-zone` block, and a DNSSEC trust-anchor line that the real config did not have at the time. That last one mattered: without a trust anchor, Unbound does not validate DNSSEC. Checked live on 2026-11-04, `dnssec-failed.org` resolved with `NOERROR` and no answer carried the `ad` flag. On 2026-11-05 the role got the trust-anchor line plus a `domain-insecure` entry for `fritz.box`, and `cache-min-ttl` went from 300 to 60. See [the DNSSEC section](#dnssec-validation) below.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -127,7 +127,7 @@ Unbound runs in Docker on each Pi. The Ansible role deploys the Compose stack an
     - {name: "net.core.wmem_max", value: "4194304"}
 ```
 
-**Port 5335:** Unbound listens on 53 inside the container, but Docker publishes it on host port 5335. Port 53 on the host belongs to AdGuard Home, which forwards to `127.0.0.1:5335`. The healthcheck runs inside the container, so it queries `127.0.0.1` on the default port 53. Pointing it at 5335 from inside the container fails every time, and autoheal would restart a healthy Unbound in a loop.
+**Port 5335:** Unbound listens on 53 inside the container, but Docker publishes it on host port 5335. Port 53 on the host belongs to AdGuard Home, which forwards to `127.0.0.1:5335`. The healthcheck runs inside the container, so it queries `127.0.0.1` on the default port 53. The image ships ldns's `dig`, not BIND's: it rejects `+short` and silently ignores `-p` when it comes after the server. The first version of this check used `+short`, failed every time, and autoheal restarted a healthy Unbound in a loop.
 
 **Autoheal** watches for containers with the `autoheal=true` label and restarts them when their healthcheck fails. DNS downtime on a Pi is silent and annoying; autoheal catches it without me. A separate systemd timer on each Pi runs `dns-healthcheck.sh` (from the `rpi_optimize` role) every two minutes; it queries AdGuard on 53 and Unbound on 5335 from the host and posts to Discord on a state change, with no dependency on the k3s monitoring stack.
 
@@ -458,7 +458,7 @@ Restart Keepalived on the primary and it reclaims the VIP automatically.
 
 - All devices point to `10.0.20.5`, a single address that never changes
 - AdGuard filters queries (blocklists, custom rules), then Unbound resolves them recursively
-- If the primary Pi goes down, the backup takes over the VIP in about 4 seconds; if only its AdGuard or Unbound stops answering, the DNS check moves the VIP after two failed runs
+- If the primary Pi goes down, the backup takes over the VIP after about 3.5 seconds by the VRRP timers (calculated, not timed with a pulled plug); if only its AdGuard or Unbound stops answering, the DNS check moves the VIP after two failed runs
 - Filter lists and config sync to the replica every 15 minutes
 - The sysctl task raises the kernel's socket buffer limit to 4 MB, so Unbound's `so-rcvbuf: 4m` and `so-sndbuf: 4m` actually take effect
 - DNSSEC validation is configured with the image's root trust anchor, with `fritz.box` marked insecure (see above)
