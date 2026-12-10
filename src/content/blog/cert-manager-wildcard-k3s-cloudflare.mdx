@@ -2,7 +2,7 @@
 title: "Wildcard TLS on k3s with cert-manager and Cloudflare DNS01"
 description: "HTTP-01 fails behind a default-deny firewall. cert-manager with Cloudflare DNS01 gives every Traefik route a wildcard certificate without opening port 80."
 date: "2026-05-22"
-updated: "2026-11-25"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Homelab", "Security"]
 ---
 
@@ -50,7 +50,7 @@ Let's Encrypt only issues wildcard certificates via DNS-01, which rules out HTTP
 
 ## Step 1: Deploy cert-manager via ArgoCD
 
-cert-manager ships as a Helm chart. Two sets of values matter for DNS-01 with Cloudflare:
+cert-manager ships as a Helm chart. This is the Argo CD Application from my repo, without the resource requests and control-plane tolerations:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -62,11 +62,14 @@ spec:
   project: default
   source:
     repoURL: https://charts.jetstack.io
-    targetRevision: v1.14.4
+    targetRevision: v1.21.3
     chart: cert-manager
     helm:
       values: |
-        installCRDs: true
+        crds:
+          enabled: true
+          # Keep CRDs (and with them every Certificate) if the release is removed.
+          keep: true
         extraArgs:
           - --dns01-recursive-nameservers=1.1.1.1:53,8.8.8.8:53
           - --dns01-recursive-nameservers-only
@@ -79,34 +82,52 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - ServerSideApply=true
 ```
 
-`installCRDs: true`: cert-manager needs its CRDs (`Certificate`, `ClusterIssuer`, `CertificateRequest`, etc.). Without this value you have to install them separately before the chart works. From chart v1.15 the value is called `crds.enabled`; `installCRDs` is deprecated there.
+`crds.enabled: true`: cert-manager needs its CRDs (`Certificate`, `ClusterIssuer`, `CertificateRequest`, etc.), and this installs them with the chart. Older charts called it `installCRDs`, which is deprecated since v1.15. `crds.keep: true` leaves the CRDs in place if the release is ever removed. That matters, because deleting a CRD deletes every resource of that kind, so every Certificate would go with it.
 
-**Update (2026-12-09):** The manifest above is the v1.14.4 setup this post was written against. I have since upgraded my cluster to chart v1.21.3, which uses `crds.enabled: true` (plus `crds.keep: true`); the two `extraArgs` are unchanged.
+**Update (2026-12-10):** This post first showed chart v1.14.4 with `installCRDs: true`. Don't use v1.14.4 with Cloudflare: its DNS-01 cleanup fails with Cloudflare error 7003 and can leave a renewal stuck, which happened to my cluster. The fix is in v1.16.4, v1.17.1 and later; the details are in [the 7003 post](/blog/cert-manager-cloudflare-dns01-error-7003-cleanup/). My cluster now runs v1.21.3 as shown above; the two `extraArgs` are unchanged.
 
 `--dns01-recursive-nameservers`: this is the non-obvious one. Before telling Let's Encrypt to validate, cert-manager runs its own propagation check, using the resolvers from the pod's `/etc/resolv.conf` (the cluster DNS) to find the zone's nameservers. If the internal resolver answers for `yourdomain.com` itself (split-horizon DNS on the router, a local override) or caches the empty answer, the check never passes and the challenge hangs. Pointing cert-manager at `1.1.1.1` and `8.8.8.8` takes the internal resolver out of the loop.
 
 `--dns01-recursive-nameservers-only`: by default cert-manager uses the recursive resolvers only to locate the authoritative nameservers and then queries those directly. This flag makes it run the whole check against the listed recursive resolvers instead, which helps when the authoritative servers aren't directly reachable from the cluster.
 
-## Step 2: Create the Cloudflare API Token Secret
+## Step 2: The Cloudflare API Token, from Vault
 
-cert-manager needs API access to create and delete TXT records in Cloudflare. Create a scoped API token in the Cloudflare dashboard with only the permissions it needs:
+cert-manager needs API access to create and delete TXT records in Cloudflare. Create a scoped API token with only the permissions cert-manager's docs ask for:
 
 - Zone → Zone → Read
 - Zone → DNS → Edit
 
-Store it as a Kubernetes Secret:
+Use a scoped token, not the Global API Key. After you create it, check which permissions the token really has: when I tried to put two permission groups on one token in the Cloudflare dashboard, it didn't keep both, twice, and the token that finally worked was created through the API.
 
-```bash
-kubectl create secret generic cloudflare-api-token-secret \
-  --from-literal=api-token=YOUR_CLOUDFLARE_API_TOKEN \
-  -n cert-manager
+In my cluster the token sits in Vault and an [External Secrets Operator](/blog/external-secrets-operator-vault-kubernetes/) `ExternalSecret` turns it into the Kubernetes Secret that cert-manager reads:
+
+```yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cloudflare-api-token-secret
+  namespace: cert-manager
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: cloudflare-api-token-secret
+    creationPolicy: Owner
+  data:
+    - secretKey: api-token
+      remoteRef:
+        key: secret/cloudflare
+        property: api-token
 ```
 
-Use a scoped token, not the Global API Key. Zone read and DNS edit on the one zone is all it needs.
+Argo CD manages this manifest like everything else, and the token itself never touches Git or shell history.
 
-In production this Secret should come from Vault rather than a one-off `kubectl create secret`. The [External Secrets Operator + Vault](/blog/external-secrets-operator-vault-kubernetes/) pattern keeps the token out of Git and out of shell history.
+It didn't start that way. The first version of this setup created the Secret by hand with `kubectl create secret generic cloudflare-api-token-secret --from-literal=api-token=... -n cert-manager`, on 2026-06-02. By 2026-07-07 that token was dead: Cloudflare's own `/user/tokens/verify` endpoint answered "Invalid API Token". I don't know when it died. The same Secret also fed a DDNS CronJob, and that script exited 0 on every run because it never checked the API response, so nothing alerted. A renewal would have failed as well. A Secret that nobody manages is a Secret nobody notices going stale, which is why it now comes from Vault.
 
 ## Step 3: Create the ClusterIssuer
 
@@ -129,12 +150,9 @@ spec:
           apiTokenSecretRef:
             name: cloudflare-api-token-secret
             key: api-token
-        selector:
-          dnsZones:
-            - "yourdomain.com"
 ```
 
-The `selector` limits this solver to names in `yourdomain.com`. With one solver it is optional, but once you add a second zone or a second solver, it decides which solver (and which token) handles which domain.
+With a single solver, cert-manager uses it for every Certificate that references this issuer. Once you add a second zone or a second solver, a `selector` (for example `dnsZones`) decides which solver, and which token, handles which domain.
 
 The `privateKeySecretRef` holds the ACME account private key, which cert-manager creates on first use. Don't delete it: cert-manager would register a fresh ACME account, and the link to the old one is gone.
 
@@ -160,16 +178,21 @@ spec:
 
 Both `yourdomain.com` and `*.yourdomain.com` are listed because the wildcard covers one level of subdomains but not the apex domain.
 
-The certificate is stored in `kube-system` because that's where [Traefik](/blog/metallb-traefik-k3s-argocd/) runs. Traefik's `tlsStore` references this Secret directly:
+The certificate is stored in `kube-system` because that's where [Traefik](/blog/metallb-traefik-k3s-argocd/) runs. Two settings in Traefik's Helm values make it the certificate for every route: the default TLS store points at the Secret, and the `websecure` entrypoint turns TLS on for every route that uses it:
 
 ```yaml
+ports:
+  websecure:
+    http:
+      tls:
+        enabled: true
 tlsStore:
   default:
     defaultCertificate:
       secretName: wildcard-yourdomain-tls
 ```
 
-With the default certificate set, an IngressRoute only needs a `tls` section. Traefik serves the default certificate for any host that has no more specific match. `tls.secretName` would resolve in the IngressRoute's own namespace (`monitoring` here), not in `kube-system`, so a cross-namespace reference to the wildcard Secret fails. Leave `secretName` out and use `tls: {}`, and Traefik picks the default certificate:
+With both in place, an IngressRoute on `websecure` needs no `tls` section at all. Traefik serves the default certificate for any host that has no more specific match. In my repo, 43 of 45 IngressRoutes have no `tls` section. Don't set `tls.secretName` to the wildcard Secret: it would resolve in the IngressRoute's own namespace (`monitoring` here), not in `kube-system`, so the cross-namespace reference fails.
 
 ```yaml
 apiVersion: traefik.io/v1alpha1
@@ -186,8 +209,17 @@ spec:
       services:
         - name: grafana
           port: 3000
-  tls: {}  # no secretName: Traefik serves the default certificate from the TLSStore
+  # no tls section: websecure enables TLS, and Traefik serves the default certificate from the TLSStore
 ```
+
+To check what a browser really gets, ask a real hostname rather than the Secret:
+
+```bash
+openssl s_client -connect grafana.yourdomain.com:443 -servername grafana.yourdomain.com </dev/null \
+  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
+```
+
+The subject should be `*.yourdomain.com`, the issuer Let's Encrypt, and the SAN list both names.
 
 ## Verifying the Certificate
 
@@ -225,6 +257,42 @@ cert-manager renews the 90-day certificate 30 days before expiry, so the DNS-01 
 
 The Cloudflare proxy (orange cloud) doesn't affect DNS-01. Proxying applies to A/AAAA/CNAME records serving HTTP traffic; TXT records are never proxied. What does break is an API token scoped to the wrong zone. The Cloudflare API rejects the record creation, and the error only shows up in the Challenge resource's status, not on the Certificate. Scope the token to the exact zone where the TXT records will be created, and check `kubectl describe challenge` first when issuance stalls.
 
+## Gotcha: Default-Deny Egress and Port 53
+
+If cert-manager's namespace has a default-deny egress NetworkPolicy, allowing HTTPS to the internet is not enough. The two `extraArgs` from step 1 send the DNS-01 propagation check straight to `1.1.1.1` and `8.8.8.8` on port 53, not through the cluster DNS. My policy allowed only TCP 443, and the next renewal hung with the Challenge pending on `read udp ...->8.8.8.8:53: connection refused`. Nothing failed at first, because the certificate had been issued ten days before the policy went in; it only showed when the renewal came due.
+
+This is the egress rule that fixed it, in the same NetworkPolicy as the HTTPS rule:
+
+```yaml
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+      ports:
+        - protocol: TCP
+          port: 443
+    # DNS-01 propagation checks query the --dns01-recursive-nameservers set in
+    # cert-manager/application.yml directly; keep both lists in sync.
+    - to:
+        - ipBlock:
+            cidr: 1.1.1.1/32
+        - ipBlock:
+            cidr: 8.8.8.8/32
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+```
+
+A stuck renewal doesn't change the Certificate's `Ready` condition, because the old certificate is still valid. Alert on the renewal time instead, for example when `time() - certmanager_certificate_renewal_timestamp_seconds` passes a day.
+
 ## The Result
 
 Once the certificate is issued and Traefik is configured with the `tlsStore` default:
@@ -234,7 +302,7 @@ Once the certificate is issued and Traefik is configured with the `tlsStore` def
 - cert-manager renews the certificate 30 days before expiry without intervention
 - A new service is reachable at `service.yourdomain.com` with valid HTTPS as soon as its route exists
 
-Issuance, storage and renewal are automated. The only manual step was creating the Cloudflare API token Secret, once.
+Issuance, storage and renewal are automated. The manual part is creating the Cloudflare API token and storing it in Vault, and checking now and then that the token still works.
 
 ---
 

@@ -2,7 +2,7 @@
 title: "cert-manager Cloudflare DNS-01: Cleanup Fails with Error 7003"
 description: "cert-manager Cloudflare DNS-01 cleanup failed with error 7003 on DELETE /zones//dns_records. Why the zone ID was empty and how v1.19.6 fixed my wildcard."
 date: "2026-11-23"
-updated: "2026-12-03"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Cloudflare", "Security", "Debugging"]
 incident:
   symptom: "Wildcard renewal stuck for weeks: DNS-01 cleanup failed with Cloudflare error 7003 on DELETE /zones//dns_records."
@@ -128,7 +128,7 @@ At the time, my cluster ran Kubernetes 1.31. According to the [cert-manager supp
 
 - **`targetRevision: v1.19.6`**, up from v1.14.4.
 - **`installCRDs: true` becomes `crds.enabled` plus `crds.keep`.** `installCRDs` is the old value name. `keep: true` means removing the Helm release does not take the CRDs, and with them every `Certificate`, along with it.
-- **`ServerSideApply=true`.** The newer CRDs are larger. With client-side apply they would hit the size limit of the `last-applied-configuration` annotation.
+- **`ServerSideApply=true`.** The Application syncs server-side since this change. An earlier version of this post said the newer CRDs were too big for the `last-applied-configuration` annotation of a client-side apply. I measured since: the largest cert-manager CRD spec in my cluster is about 146 KB, below the 256 KiB limit for annotations, so that was not the reason, and I have no failed client-side sync that shows one.
 
 Five minor versions in one step is a big jump for a component every HTTPS route depends on. Any version from v1.17.1 on has the fix. I took the newest one the cluster can run instead of the oldest one that works, so I would not be four releases behind again after the fix.
 
@@ -146,7 +146,7 @@ kubectl get deploy -n cert-manager cert-manager \
 
 The certificate is `Ready=True` with `notAfter` 2027-02-03T14:42:36Z, revision 3. The controller runs `quay.io/jetstack/cert-manager-controller:v1.19.6`.
 
-## Why I Only Noticed Six Days Before Expiry
+## Why I Only Noticed a Week Before Expiry
 
 The renewal was stuck from 2026-10-12, and the first alert I saw was `CertManagerCertExpirySoon` at seven days left. That gap is a monitoring problem on its own, and it got its own PR (#1021).
 
