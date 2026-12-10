@@ -1,8 +1,8 @@
 ---
-title: "My Firewall Had 77 Rules. Terraform Knew About 22 of Them."
+title: "My Firewall Had 77 Rules. My Terraform Code Had 22."
 description: "Firewall rebuilds left old RouterOS rules in place. First match wins, so the oldest, broadest rules silently undid a tightening that looked done in Terraform."
 date: "2026-06-22"
-updated: "2026-11-04"
+updated: "2026-12-10"
 tags: ["MikroTik", "Terraform", "Security", "Networking"]
 ---
 
@@ -10,11 +10,11 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-I wrote an [article about building a zero-trust MikroTik firewall with Terraform](/blog/mikrotik-zero-trust-firewall-terraform/): default-deny chains, explicit allow rules, `place_before` for deterministic ordering. It runs on the [RB5009\*](/go/4w08b21), whose hardware-offloaded switching matters once you're carrying multiple VLANs across a trunk. The Terraform code was correct. I ran `terraform plan` regularly, and it showed no drift.
+I wrote an [article about building a zero-trust MikroTik firewall with Terraform](/blog/mikrotik-zero-trust-firewall-terraform/): default-deny chains, explicit allow rules, `place_before` for deterministic ordering. It runs on the [RB5009\*](/go/4w08b21), whose hardware-offloaded switching matters once you're carrying multiple VLANs across a trunk. The Terraform code was correct, and I took that to mean the router matched it.
 
 The live router had 77 firewall filter rules. The Terraform configuration tracked 22.
 
-This is how that happened, why a clean `terraform plan` didn't catch it, and how a security tightening I had made, verified, and considered done had been silently undone for weeks.
+This is how that happened, why `terraform plan` was never going to catch it, and how a security tightening I had made, verified, and considered done had been silently undone for up to a week: the narrow rule went in on 2026-06-14, the cleanup happened on 2026-06-21.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -44,16 +44,16 @@ resource "routeros_ip_firewall_filter" "fwd_04a_srv_monitoring" {
 }
 ```
 
-This rule existed in Terraform. `terraform plan` showed it as applied, no drift. I had every reason to believe the network was scoped exactly this way.
+This rule existed in Terraform and on the router. I had every reason to believe the network was scoped exactly this way.
 
 But RouterOS evaluates firewall rules **in order** and stops at the **first match**. Earlier in the live ruleset sat a leftover from a previous generation, the old, broad version:
 
 ```
 "04a: SRV - Allow monitoring to all internal VLANs"
-src=10.0.20.0/24 dst=10.0.10.0/24 action=accept
+src=10.0.20.0/24 dst=10.0.0.0/16 action=accept
 ```
 
-No port restriction. No protocol restriction. Because RouterOS hit this rule first, matching traffic was accepted *before the router ever evaluated the narrower, newer rule*. The port-9100-only restriction I had written, tested, and confirmed in Terraform was never enforced on the live device. The older, broader rule won every time.
+No port restriction. No protocol restriction. And the destination was the whole `10.0.0.0/16`, every internal VLAN, not just management. Because RouterOS hit this rule first, matching traffic was accepted *before the router ever evaluated the narrower, newer rule*. The port-9100-only restriction I had written, tested, and confirmed in Terraform was never enforced on the live device. The older, broader rule won every time.
 
 That's the sharpest version of the general problem with ordered rule lists: a rule that looks dead because a newer one superseded it isn't dead until it's removed. It sits there until the day its broader match fires first.
 
@@ -66,7 +66,7 @@ Auditing that by hand means comparing prefixes rather than interface names, whic
 curl -s -k -u admin:$PASS https://10.0.10.1/rest/ip/firewall/filter | jq length
 # → 77
 
-# Count Terraform-managed resources
+# Count firewall resources in the Terraform code (the .tf file, not the state)
 grep -c 'resource "routeros_ip_firewall_filter"' terraform/stacks/network/firewall_deterministic.tf
 # → 22
 ```
@@ -78,7 +78,7 @@ grep -c 'resource "routeros_ip_firewall_filter"' terraform/stacks/network/firewa
 
 ## Deleting Firewall Rules Without Locking Yourself Out
 
-The router is the highest-blast-radius device in the network. If the rule you delete by mistake is the one allowing SSH, there's no getting back in remotely to fix it. Before deleting anything, I staged a full per-rule restore behind a one-shot RouterOS scheduler entry, a dead man's switch. In outline (the start time is a placeholder):
+The router is the highest-blast-radius device in the network. If the rule you delete by mistake is the one allowing SSH, there's no getting back in remotely to fix it. Before deleting anything, I staged a full per-rule restore behind a one-shot RouterOS scheduler entry, a dead man's switch. I did this by hand on the router. It is not a script in the repo; the commit only records that the restore was staged as a one-shot scheduler and cancelled after DNS, SSH and WAN checked out. In outline (the start time is a placeholder):
 
 ```
 /system scheduler add name="restore-firewall-failsafe" \
@@ -99,6 +99,8 @@ If step 4 had failed, the scheduler would have restored the deleted rules on its
 ## What's Left
 
 41 rules remained after the cleanup: the 22 Terraform-managed ones plus the 19 manual rules. I brought those under Terraform the same day. 16 of them went into a new `firewall_extra.tf` through native `import` blocks, together with one IPv6 rule that turned up while checking the IPv6 chain. The other three were WireGuard rules left over from the VPN that Headscale had replaced: no WireGuard interface or peer existed anymore and the rules carried zero traffic, so I deleted them behind the same dead man's switch. The 36 that mattered, because they were undermining a security control, are gone.
+
+Two days later I found out that `terraform plan` had been even less useful than I thought. The network stack's state file was missing from the Garage bucket entirely, most likely lost in the storage corruption on 2026-06-14, the same day the narrow rule went in. A plan in that week would not have said "no changes". It would have wanted to recreate every bridge, VLAN, DHCP pool and firewall rule from scratch. Whether I actually ran one in that week, I honestly don't know anymore. I rebuilt the state by importing about 110 resources against the live router.
 
 ## The General Lesson
 
