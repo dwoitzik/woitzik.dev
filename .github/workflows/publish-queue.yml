@@ -2,7 +2,11 @@ name: Publish queued articles on schedule
 
 on:
   schedule:
-    - cron: "17 7 * * *" # daily ~07:17 UTC — publishes any queued article whose date has arrived.
+    - cron: "17 7 * * *" # daily ~07:17 UTC: publishes any queued article whose date has arrived.
+    # GitHub starts scheduled runs late under load (Dec 2026: 9 to 15 hours late). The script is
+    # idempotent (it only moves files that are due and still queued), so extra slots are safe backups.
+    - cron: "43 9 * * *"
+    - cron: "29 12 * * *"
     # Off the top of the hour on purpose: GitHub's own docs say scheduled
     # workflows are most likely to be delayed or dropped at :00, the start
     # of every hour, under high platform load. A run silently not firing
