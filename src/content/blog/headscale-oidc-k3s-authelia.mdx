@@ -1,8 +1,8 @@
 ---
 title: "Self-Hosted Tailscale Control Plane: Headscale on k3s with Authelia OIDC"
-description: "Deploy Headscale on a bare-metal k3s cluster with Authelia OIDC, managed via ArgoCD, and why its TS2021 upgrade later had to bypass Traefik."
+description: "Deploy Headscale on a bare-metal k3s cluster with Authelia OIDC, managed via ArgoCD, and why its public TS2021 path later moved off the Cloudflare Tunnel."
 date: "2026-06-13"
-updated: "2026-11-25"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Homelab", "Security", "Networking"]
 ---
 
@@ -16,7 +16,7 @@ Tailscale solves the "access everything from anywhere" problem better than any V
 
 > **Update (November 2026):** Longhorn is gone from this cluster. Headscale's PVC now uses `local-path` storage, and its SQLite database is replicated with Litestream to a warm standby on a separate host. The Longhorn steps below show the original setup; swap the `storageClassName` for whatever your cluster uses.
 >
-> Headscale is also no longer behind Traefik, and the Traefik route in Step 4 is the part not to copy. Tailscale clients register over TS2021, an HTTP request with `Upgrade: tailscale-control-protocol`. Traefik only handles `websocket` upgrades, so the custom upgrade gets lost and Headscale logs "No Upgrade header in TS2021 request" ([traefik/traefik#12609](https://github.com/traefik/traefik/issues/12609)). Here that showed up as intermittent client disconnects. Since 2026-08-28, `headscale.yourdomain.com` reaches Headscale through an nginx reverse proxy with CrowdSec in the DMZ, which passes the `Upgrade` header through, via a dedicated MetalLB LoadBalancer Service that only accepts the DMZ subnet. The workaround in that Traefik issue (a `TLSOption` that forces HTTP/1.1 for the route) is the other option.
+> The public path to Headscale no longer goes through Traefik (on the LAN it still does), and the Traefik route in Step 4 is the part to copy with care. Tailscale clients register over TS2021, an HTTP request with `Upgrade: tailscale-control-protocol`. Traefik loses that custom upgrade when the request reaches it over HTTP/2, and Headscale then logs "No Upgrade header in TS2021 request" ([traefik/traefik#12609](https://github.com/traefik/traefik/issues/12609)). Over HTTP/1.1, which the Tailscale client uses for this request, it passes: a read-only test on 2026-12-10 through the LAN route got Headscale's own `missing Tailscale handshake header` reply, while the same request over HTTP/2, and one without the header, got a 500. Here the trouble showed up as intermittent client disconnects while Headscale was still on the Cloudflare Tunnel. Since 2026-08-28, `headscale.yourdomain.com` reaches Headscale through an nginx reverse proxy with CrowdSec in the DMZ, which passes the `Upgrade` header through, via a dedicated MetalLB LoadBalancer Service that only accepts the DMZ subnet. The workaround in that Traefik issue (a `TLSOption` that forces HTTP/1.1 for the route) is the other option.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 

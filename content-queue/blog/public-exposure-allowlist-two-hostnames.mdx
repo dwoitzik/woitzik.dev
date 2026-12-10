@@ -45,7 +45,7 @@ That held for about two weeks. Then I removed it entirely. A dedicated tunnel av
 
 ## Update (2026-12-09): What the Allowlist Looks Like Now
 
-The list didn't stay at two. Headscale left the tunnel two weeks after this decision: its TS2021 control protocol upgrades the connection in a way that neither `cloudflared` nor Traefik forwards, and Headscale's docs say running it behind a Cloudflare Tunnel isn't supported. Since 2026-08-28 `headscale.woitzik.dev` is a DNS-only record, and one TCP/443 port forward carries that single hostname to a reverse proxy in the DMZ. The tunnel today carries three hostnames, each added by its own recorded decision: `photos` (Immich), `analytics` (the tracker endpoint for this site, since 2026-08-29) and `media` (Jellyfin, back since 2026-10-19). Everything else still returns 404 at the tunnel. The principle held: nothing became public without someone deciding it should.
+The list didn't stay at two. Headscale left the tunnel two weeks after this decision: its TS2021 control protocol upgrades the connection in a way that does not make it through the tunnel, and Headscale's docs say running it behind a Cloudflare Tunnel isn't supported. Since 2026-08-28 `headscale.woitzik.dev` is a DNS-only record, and one TCP/443 port forward carries that single hostname to a reverse proxy in the DMZ. The tunnel today carries three hostnames, each added by its own recorded decision: `photos` (Immich), `analytics` (the tracker endpoint for this site, since 2026-08-29) and `media` (Jellyfin, back since 2026-10-19). Everything else still returns 404 at the tunnel. The principle held: nothing became public without someone deciding it should.
 
 ## The Trade-Off
 

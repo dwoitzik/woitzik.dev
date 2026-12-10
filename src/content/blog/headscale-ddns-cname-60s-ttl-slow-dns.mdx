@@ -69,7 +69,7 @@ This was not only a monitoring problem. Every client resolving `headscale.woitzi
 
 ## Why the Record Is DNS-Only in the First Place
 
-Headscale cannot sit behind Cloudflare's proxy. Its TS2021 registration protocol does not survive the proxy, and the `Upgrade` header gets dropped by `cloudflared` and Traefik on the tunnel path. That is why, in [my Cloudflare Tunnel setup with zero inbound ports](/blog/cloudflare-tunnel-zero-inbound-ports/), Headscale is one of the two exceptions with `proxied = false`. Whatever the fix was, it had to stay a plain DNS record pointing at the WAN IP.
+Headscale cannot sit behind Cloudflare's proxy. Its TS2021 registration protocol does not survive the proxy or the tunnel, and Headscale's docs say neither is supported. That is why, in [my Cloudflare Tunnel setup with zero inbound ports](/blog/cloudflare-tunnel-zero-inbound-ports/), Headscale is one of the two exceptions with `proxied = false`. Whatever the fix was, it had to stay a plain DNS record pointing at the WAN IP.
 
 ## The Fix (ADR-059, #921)
 
