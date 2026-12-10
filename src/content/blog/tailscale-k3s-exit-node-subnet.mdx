@@ -2,6 +2,7 @@
 title: "Tailscale on k3s: Exit Nodes, Subnet Routes, and ACLs"
 description: "A Tailscale pod in k3s acts as subnet router and exit node for a Headscale tailnet: scoped routes, tag-gated auto-approval, and an IPv6 exit-node trap."
 date: "2026-11-19"
+updated: "2026-12-10"
 tags: ["Networking", "VPN", "Tailscale", "Homelab"]
 ---
 
@@ -9,7 +10,7 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-[WireGuard on MikroTik](/blog/mikrotik-wireguard-vpn-terraform/) worked, but every device needed a hand-written peer config with the right allowed IPs and DNS. Tailscale builds on WireGuard and adds NAT traversal, key distribution, and ACLs. My tailnet runs against a [self-hosted Headscale control server](/blog/headscale-oidc-k3s-authelia/), and one ordinary Tailscale client running as a pod in k3s gives my phone and laptop two things: a route into the server VLAN and an exit node for mobile-data traffic. The [RB5009*](/go/4w08b21) doesn't run Tailscale at all; it stays the firewall that enforces VLAN segmentation behind that route.
+[WireGuard on MikroTik](/blog/mikrotik-wireguard-vpn-terraform/) worked, but every device needed a hand-written peer config with the right allowed IPs and DNS. Tailscale builds on WireGuard and adds NAT traversal, key distribution, and ACLs. My tailnet runs against a [self-hosted Headscale control server](/blog/headscale-oidc-k3s-authelia/), and one ordinary Tailscale client running as a pod in k3s gives my phone and laptop a route into the server VLAN. It also advertises an exit node, which I set up for mobile-data traffic and now leave unused. The [RB5009*](/go/4w08b21) doesn't run Tailscale at all; it stays the firewall that enforces VLAN segmentation behind that route.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -21,7 +22,7 @@ Both are features of a normal Tailscale node, and they solve different problems:
 
 **Exit nodes** route *all* of a device's internet traffic through the chosen node, so the device's public IP becomes the homelab's. The remote device still needs a Tailscale client and has to select the exit node; nothing on the home LAN changes.
 
-For most homelabs, a subnet route is enough. I also run the exit node because I want mobile-data traffic to leave through my own WAN uplink.
+For most homelabs, a subnet route is enough. I set up the exit node because I wanted mobile-data traffic to leave through my own WAN uplink. Since late November it is intentionally unused because of the IPv6 problem below, and the setup notes for my phone say exit node "None".
 
 ## The Router Pod
 
@@ -38,7 +39,7 @@ The node is a single-replica Deployment of the official `tailscale/tailscale` im
 
 The route used to be `10.0.0.0/16`, which advertised every VLAN (management, DMZ, IoT, admin) to any approved tailnet device and bypassed the MikroTik's zero-trust segmentation for VPN clients. The real use case is internal services behind the Traefik VIP on the server VLAN, so the route is now scoped to that one `/24`.
 
-Two details cost me time. The pod has to run `privileged`, not just with `NET_ADMIN`/`NET_RAW`: containerd mounts `/proc/sys/net/ipv4/conf/*/src_valid_mark` read-only for unprivileged pods, `tailscaled` can't set it, and forwarded traffic fails the reverse-path filter and is silently dropped. The visible symptom is a "subnet routing enabled but IP forwarding is disabled" health warning. And the node state lives on a small PVC, so a pod restart doesn't register a new node.
+Three details cost me time. The pod has to run `privileged`, not just with `NET_ADMIN`/`NET_RAW`: containerd mounts `/proc/sys/net/ipv4/conf/*/src_valid_mark` read-only for unprivileged pods, `tailscaled` can't set it, and forwarded traffic fails the reverse-path filter and is silently dropped. The visible symptom was a working tailnet connection with no internet. IPv6 forwarding is a separate step: the image only enables forwarding for the address family in `TS_ROUTES`, so with an IPv4 route IPv6 forwarding stayed off, and Tailscale's health check reported "Subnet routing is enabled, but IP forwarding is disabled." A `postStart` hook now runs `sysctl -w net.ipv6.conf.all.forwarding=1`. And the node state lives on a small PVC, so a pod restart doesn't register a new node.
 
 ## ACLs and Auto-Approval
 
@@ -82,13 +83,15 @@ For the router pod, the relay turned out to be the normal case. flannel masquera
 
 `--advertise-exit-node` always advertises both `0.0.0.0/0` and `::/0`. There is no IPv4-only exit node: advertising `0.0.0.0/0` on its own is rejected with "0.0.0.0/0 advertised without its IPv6 counterpart, please also advertise ::/0". My k3s pod network is IPv4-only. The pod has IPv6 forwarding enabled but no global IPv6 address and no IPv6 uplink, so it advertises IPv6 exit capability it cannot deliver.
 
-The symptom on my phone was slow push notifications and app data while using the exit node. Narrowing the route approval in Headscale didn't help, and didn't even hold, because `autoApprovers.exitNode` re-approved whatever the tagged node advertised on the next policy reconcile. The approval command reported success, and `headscale nodes list-routes` showed `::/0` approved again seconds later. The real fix is dual-stack egress for the router pod, which I haven't built yet. If your cluster network is IPv4-only, expect the same behavior.
+The symptom on my phone was slow push notifications and app data while using the exit node. I tried to narrow the router pod's approval in Headscale to IPv4 only. It didn't hold: the approval command reported success, and `headscale nodes list-routes` showed `::/0` approved again seconds later, on repeated attempts. At the time I blamed `autoApprovers.exitNode` for re-approving whatever the tagged node advertised. That explanation is doubtful, because Headscale lists the pod without any tag (checked 2026-12-10). Headscale's route docs have a line that matches what I saw: "For exit nodes, it is sufficient to approve either the IPv4 or IPv6 route. The other will be approved automatically." Whether that is what happened in September I haven't confirmed.
+
+Dual-stack egress for the router pod wouldn't fix it either. In November I checked the hosts: the k3s node and the Pi only hold a ULA address from the MikroTik, and `curl -6` to a public address fails at once on both. My site has no IPv6 uplink at all, so no exit node here can serve `::/0`, wherever tailscaled runs. That is why I leave the exit node unused. The pod still advertises it, and Headscale still has both exit routes approved. If your network has no IPv6 uplink, expect the same behavior.
 
 ## Two Routers, Manual Exit Choice
 
 The router pod isn't the only node. `rpi-srv-02`, one of the two Raspberry Pi 4B DNS boxes, runs Tailscale natively and advertises the same three prefixes: `10.0.20.0/24`, `0.0.0.0/0`, and `::/0`. Both nodes are approved for all three in Headscale.
 
-For the LAN route, that overlap is Headscale's high-availability mode: when two nodes advertise the same prefix, one is primary, and if it goes offline the other serves the route. Exit nodes work differently from the client's side. The phone uses the exit node I selected in the app. If that node goes down, its internet traffic stops until I pick the other one or turn the exit node off.
+For the LAN route, that overlap is Headscale's high-availability mode: when two nodes advertise the same prefix, one is primary, and if it goes offline the other serves the route. For the exit node I haven't tested what happens. A client uses the exit node selected in the app, and Headscale's docs say multiple exit nodes can provide high availability too, but I never checked what the phone does when its selected exit node goes offline.
 
 The Pi is the weaker of the two, so I tried revoking its exit-node approval and keeping it as a LAN-route-only fallback. Because of the IPv6 trap above, that left the router pod as the only exit candidate for a `::/0` it can't serve, and IPv6-first traffic on the phone hung outright instead of just being slow. I rolled it back the same day. Dropping `--advertise-exit-node` from the router pod instead doesn't help either: the Pi advertises the same bundled `0.0.0.0/0` plus `::/0` pair on its own, so that wouldn't close the IPv6 gap, and all exit traffic would land on the weaker board. If I were replacing that Pi today, it would be a [Raspberry Pi 5*](/go/4wETNfv).
 
