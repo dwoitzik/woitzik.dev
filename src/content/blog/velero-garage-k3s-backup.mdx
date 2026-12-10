@@ -2,7 +2,7 @@
 title: "k3s Backup with Velero and Garage S3 Instead of MinIO"
 description: "Daily k3s backups with Velero to Garage, a small self-hosted S3 store that replaced MinIO. Deployed via ArgoCD, with the verify and restore steps."
 date: "2026-06-20"
-updated: "2026-11-25"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Homelab"]
 ---
 
@@ -10,17 +10,15 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-**Update (November 2026):** Earlier versions of this post said Garage's two PVCs were on
-Longhorn. That was already out of date when it went up: on 2026-06-17 every PVC in the cluster
-moved from Longhorn to the `nfs-client` StorageClass ([why](/blog/longhorn-to-nfs-distributed-storage/)),
-so the manifests below now show `nfs-client`. Garage's storage has changed several times since:
-`garage-meta` moved to `local-path` on 2026-06-23 after [SQLite corruption on NFS](/blog/nfs-vs-local-path-sqlite-trap/),
-`garage-data` moved to a static NFS PV on the archive HDD on 2026-06-25, and on 2026-08-21 the metadata
-switched to LMDB on a dedicated disk. At the time of writing the cluster ran `db_engine = "sqlite"`;
-the config below shows `lmdb`, which is Garage's default and what the cluster runs now. The
-Velero side has changed too: local backups are kept for 7 days instead of 30 since 2026-06-27,
-the schedule runs at 05:00 UTC since 2026-07-07, and the repo now pins Velero v1.18.4 (chart
-12.2.5) with the AWS plugin v1.14.4. File-system backup and restore work as described below.
+**Update (December 2026):** This post now matches what my cluster runs, and it fixes two setups
+that earlier versions taught and that broke my own cluster. Garage's metadata belongs on a local
+disk, not on NFS: in June the metadata database [went corrupt on NFS](/blog/nfs-vs-local-path-sqlite-trap/).
+And Garage's own volumes have to be excluded from the backup: without that, the nightly backup
+[copied Garage into itself](/blog/velero-backup-circularity-garage-r2-offsite/) until the SSD under
+every VM was full. The schedule now runs at 05:00 UTC with a 7-day TTL, the manifests pin Velero
+v1.18.4 (chart 12.2.5), the AWS plugin v1.14.4 and Garage v2.5.0, and there are two new sections:
+how to read what a backup really contains, and a time zone trap in restore tests. If you copied an
+earlier version (both PVCs on `nfs-client`, 30-day TTL), read Step 1 and Step 4 again.
 
 Every Kubernetes cluster needs a backup strategy. For a homelab on bare metal, here a [BMAX Mini PC\*](/go/4bv3yF1) with NFS-backed storage, the options are limited. `etcd` snapshots cover cluster state but not persistent volumes. MinIO is the standard S3 target for Velero, but it is large, opinionated, and overkill for a single-node homelab.
 
@@ -34,7 +32,7 @@ Every Kubernetes cluster needs a backup strategy. For a homelab on bare metal, h
 
 
 ```
-Velero (daily backup at 03:00)
+Velero (daily backup at 05:00 UTC, kept 7 days)
         │
         ├── Cluster resources → Garage S3 bucket (backup/velero)
         │   (Deployments, Services, ConfigMaps, Secrets, CRDs…)
@@ -48,10 +46,37 @@ Both the Kubernetes API objects and the actual volume data land in Garage. A ful
 
 ## Step 1: Deploy Garage on k3s
 
-Garage needs two storage directories: one for metadata (small, fast) and one for object data (larger). Two separate PVCs keep them on different volumes.
+Garage keeps two kinds of data: the objects themselves, and a small metadata database that knows
+where each object lives. They need different storage.
+
+**Metadata on a local disk, never on NFS.** The metadata is a database. In June 2026 mine ran SQLite
+on an `nfs-client` volume and went corrupt with `database disk image is malformed`. Reads kept working,
+so nothing looked wrong, while every Velero backup write failed. SQLite's own documentation warns
+that file locking on network filesystems, NFS in particular, does not always behave as advertised. I
+moved the metadata to a local disk and later switched the engine to LMDB, which has been Garage's
+documented default since v0.9.0 (SQLite was a historical choice in my cluster, not a deliberate one).
+LMDB can also corrupt on an unclean shutdown, so the config below takes a metadata snapshot every six
+hours and writes it to the other disk.
+
+**Objects can live on NFS.** They are plain files. Mine sit on a static NFS volume on a 2 TB archive
+HDD, not on the SSD that holds the VMs.
 
 ```yaml
-# kubernetes/apps/garage/pvc.yaml
+# kubernetes/apps/garage/garage.yml (storage part)
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: garage-data-archive
+spec:
+  capacity:
+    storage: 150Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  nfs:
+    server: <your-nfs-server>
+    path: /archive-garage-data
+---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -60,23 +85,48 @@ metadata:
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: nfs-client
+  storageClassName: ""
+  volumeName: garage-data-archive
   resources:
     requests:
-      storage: 10Gi
+      storage: 150Gi
+---
+# Metadata: a local disk on one node, so the pod is pinned to that node
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: garage-meta-dedicated
+spec:
+  capacity:
+    storage: 8Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  local:
+    path: /mnt/garage-meta-dedicated
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - <your-node>
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: garage-meta
+  name: garage-meta-dedicated
   namespace: apps
 spec:
   accessModes:
     - ReadWriteOnce
-  storageClassName: nfs-client
+  storageClassName: ""
+  volumeName: garage-meta-dedicated
   resources:
     requests:
-      storage: 2Gi
+      storage: 8Gi
 ```
 
 The Garage configuration goes in a ConfigMap:
@@ -93,6 +143,10 @@ data:
     metadata_dir = "/var/lib/garage/meta"
     data_dir     = "/var/lib/garage/data"
     db_engine    = "lmdb"
+
+    # LMDB can corrupt on an unclean shutdown: snapshot it, onto the other disk
+    metadata_auto_snapshot_interval = "6h"
+    metadata_snapshots_dir = "/var/lib/garage/meta-snapshots"
 
     replication_factor = 1    # single node, no replication
 
@@ -143,14 +197,21 @@ spec:
   selector:
     matchLabels:
       app: garage
+  strategy:
+    type: Recreate
   template:
     metadata:
+      annotations:
+        # Garage is the backup target: keep its own volumes out of the backup
+        backup.velero.io/backup-volumes-excludes: data,meta
       labels:
         app: garage
     spec:
+      nodeSelector:
+        kubernetes.io/hostname: <your-node>
       containers:
         - name: garage
-          image: dxflrs/garage:v2.3.0
+          image: dxflrs/garage:v2.5.0
           args: ["/garage", "server"]
           env:
             - name: GARAGE_CONFIG_FILE
@@ -172,6 +233,9 @@ spec:
               mountPath: /var/lib/garage/data
             - name: meta
               mountPath: /var/lib/garage/meta
+            - name: data
+              mountPath: /var/lib/garage/meta-snapshots
+              subPath: meta-snapshots
       volumes:
         - name: config
           configMap:
@@ -185,7 +249,7 @@ spec:
             claimName: garage-data
         - name: meta
           persistentVolumeClaim:
-            claimName: garage-meta
+            claimName: garage-meta-dedicated
 ---
 apiVersion: v1
 kind: Service
@@ -206,6 +270,13 @@ spec:
 
 `GARAGE_CONFIG_FILE` is the variable Garage reads for the config path, and `/etc/garage.toml` is also its default. Until 2026-11-25 the manifest in my repo set `GARAGE_CONFIG` instead, which Garage ignores; it worked only because the ConfigMap is mounted at the default path anyway.
 
+**Do not skip the `backup-volumes-excludes` annotation.** The schedule in Step 4 backs up all
+namespaces with file-system backup turned on, and that includes Garage's own namespace and its data
+volume. In June 2026 my cluster ran without this annotation: every night Velero read Garage's data and
+wrote it back into Garage, with a 30-day TTL, until the SSD under every VM hit 0 % free and all three
+k3s VMs paused. Garage is where the backups go; protect its content with a copy somewhere else (my
+second schedule writes an offsite copy to Cloudflare R2), not with a copy into itself.
+
 <NewsletterCTA />
 
 ## Step 2: Initialize the Garage Cluster
@@ -216,12 +287,15 @@ After the pod is running, Garage needs a one-time cluster initialization. Exec i
 kubectl exec -it -n apps deploy/garage -- /garage status
 ```
 
-This gives you the node ID. Then apply the layout:
+This gives you the node ID. Then give the node a zone and a capacity, and apply the layout.
+Garage uses the capacity to decide how much data each node should hold; with a single node there is
+nothing to balance against, so set it to roughly the space you give Garage. Mine is the size of the
+data volume, 150 GB (`garage status` shows it as 139.7 GiB):
 
 ```bash
 # Replace <node-id> with the ID from the status output
 kubectl exec -it -n apps deploy/garage -- \
-  /garage layout assign -z homelab -c 1G <node-id>
+  /garage layout assign -z homelab -c 150G <node-id>
 
 kubectl exec -it -n apps deploy/garage -- \
   /garage layout apply --version 1
@@ -234,14 +308,17 @@ kubectl exec -it -n apps deploy/garage -- \
   /garage bucket create velero
 
 kubectl exec -it -n apps deploy/garage -- \
-  /garage key create velero-key
+  /garage key create velero
 
 # Grant the key access to the bucket
 kubectl exec -it -n apps deploy/garage -- \
-  /garage bucket allow velero --read --write --owner --key velero-key
+  /garage bucket allow velero --read --write --key velero
 ```
 
-Note the `Key ID` and `Secret key` from the output. Velero needs both.
+Note the `Key ID` and `Secret key` from the output. Velero needs both, and read plus write is all it
+needs (my key has no owner flag). Put them straight into your secret store. If a client later gets
+`403 AccessDenied: No such key`, compare `garage key list` with what your secret store holds: in my
+cluster the two drifted apart more than once.
 
 ## Step 3: Deploy Velero via ArgoCD
 
@@ -258,10 +335,12 @@ spec:
   project: default
   source:
     repoURL: https://vmware-tanzu.github.io/helm-charts
-    targetRevision: 7.2.2
+    targetRevision: 12.2.5
     chart: velero
     helm:
       values: |
+        image:
+          tag: v1.18.4
         configuration:
           backupStorageLocation:
             - name: default
@@ -279,7 +358,7 @@ spec:
                 region: homelab
         initContainers:
           - name: velero-plugin-for-aws
-            image: velero/velero-plugin-for-aws:v1.10.1
+            image: velero/velero-plugin-for-aws:v1.14.4
             imagePullPolicy: IfNotPresent
             volumeMounts:
               - mountPath: /target
@@ -327,16 +406,16 @@ stringData:
 ## Step 4: Daily Backup Schedule
 
 ```yaml
-# kubernetes/system/velero/schedule.yaml
+# kubernetes/system/velero/schedule.yml
 apiVersion: velero.io/v1
 kind: Schedule
 metadata:
   name: daily-backup
   namespace: velero
 spec:
-  schedule: "0 3 * * *"        # 03:00 every night
+  schedule: "0 5 * * *"        # 05:00 UTC every day
   template:
-    ttl: 720h0m0s              # keep backups for 30 days
+    ttl: 168h0m0s              # keep backups for 7 days
     includedNamespaces:
       - "*"
     excludedNamespaces:
@@ -349,31 +428,63 @@ spec:
     # Without this, PVC data is not backed up: no snapshot provider
     # covers these volumes, so file-system backup (Kopia) does the work.
     defaultVolumesToFsBackup: true
+    # Leave out pods that belong to Jobs (CronJob runs)
+    labelSelector:
+      matchExpressions:
+        - key: batch.kubernetes.io/job-name
+          operator: DoesNotExist
 ```
 
-30 days of daily backups. With the TTL, Velero deletes backups older than 720 hours on its own. No manual cleanup.
+Three things about this schedule:
 
-## Verifying Backups
+- **The cron line is UTC.** `velero schedule create --help` says so: "in cron notation, using UTC time". `0 5 * * *` is 05:00 UTC, which is 06:00 or 07:00 in Berlin depending on the season.
+- **7 days, not 30.** With the TTL, Velero deletes backups older than 168 hours on its own. Until June 2026 I kept 30 days, and the old backups had piled up to about 186 GB on the archive disk.
+- **The label selector keeps CronJob pods out.** Pods like a Nextcloud cron run every few minutes and mount the same volumes as the app. When one of them exited in the middle of a backup, my whole run ended `PartiallyFailed`.
 
-Check that backups are landing in Garage:
+## Verifying Backups: Read the Pod Volume Backups Line
+
+`Completed` with zero errors only says that Velero ran. It does not say that your volume data is in
+the backup. My schedule reported `Completed` [for four weeks without any volume data](/blog/velero-backup-false-positive-no-data/),
+before `defaultVolumesToFsBackup` was set. Check it like this:
 
 ```bash
-# List backups
-kubectl get backups -n velero
-
-# Describe a specific backup
-kubectl describe backup -n velero daily-backup-<timestamp>
-
-# Trigger a manual backup
-velero backup create manual-test --include-namespaces apps
+velero backup get
+velero backup describe daily-backup-<timestamp>
+velero backup describe daily-backup-<timestamp> --details   # one line per volume
 ```
 
-To verify Garage is actually receiving the data, check the bucket size:
+The line that counts is near the end of `describe`. This is my backup from 2026-12-10:
+
+```
+Backup Volumes:
+  Velero-Native Snapshots: <none included>
+  CSI Snapshots: <none included>
+  Pod Volume Backups - kopia (specify --details for more information):
+    Completed:  168
+```
+
+168 volumes were copied by Kopia. The two snapshot lines say `<none included>` as expected: NFS and
+local volumes have no snapshotter here, so everything goes through file-system backup. If the Pod
+Volume Backups line also says `<none included>`, the backup holds Kubernetes objects and no volume
+data at all. Compare the count with the number of volumes you expect. That run took 24 minutes, read
+22 GiB and found about 6 GiB new or changed since the run before.
+
+**Read the warnings too.** My daily backup carries eight. Seven of them say
+`No volume ID returned by volume snapshotter for persistent volume`. For a volume that file-system
+backup did not take, Velero asks the volume snapshotter (here the AWS plugin, through
+`volumeSnapshotLocations: default`) for a volume ID, and the AWS plugin only recognises EBS volumes.
+So each of these warnings names a volume whose data is not in the backup. In my cluster that is
+Garage's own two volumes (excluded on purpose), four more volumes I excluded, and one that no running
+pod mounts. Go through that list once and make sure every name on it is there on purpose.
+
+To see that Garage is actually receiving the data, check the bucket:
 
 ```bash
 kubectl exec -it -n apps deploy/garage -- \
   /garage bucket info velero
 ```
+
+On 2026-12-10 my `velero` bucket held 38.1 GB in 12,829 objects.
 
 ## Restoring from Backup
 
@@ -390,6 +501,31 @@ velero restore create --from-backup daily-backup-<timestamp> \
 ```
 
 Velero recreates the PVCs and PVs, the node agent restores their data, and the workloads come up bound to the restored PVCs.
+
+### Tip: test restores on a schedule, and check which backup they used
+
+A backup only counts once it has been restored. My cluster runs a monthly CronJob that restores the
+newest `Completed` backup of one namespace into a scratch namespace and checks the restored data. Its
+first run, in August 2026, found that none of the four daily backups it tried would restore, while all
+four said `Completed`.
+
+The trap is the time zone. The test's schedule is `0 6 1 * *` and the CronJob has no `timeZone`, so
+Kubernetes runs it in the kube-controller-manager's local time, which is Berlin in my cluster.
+Velero's own schedules run in UTC. In summer the test starts at 04:00 UTC and restores the Garage
+backup from 05:00 UTC the day before. In winter it starts at 05:00 UTC, the same minute the Garage
+backup starts, so the newest completed backup is the offsite copy that my second schedule writes to
+Cloudflare R2 at 04:00 UTC. The runs on November 1 and December 1 passed, but they restored the R2
+copy, not the one in Garage.
+
+Two fixes: give every CronJob that has to line up with a Velero schedule an explicit time zone
+(`spec.timeZone`, stable since Kubernetes 1.27), and make the test log the name of the backup it
+restored.
+
+```yaml
+spec:
+  schedule: "0 6 1 * *"
+  timeZone: "Etc/UTC"
+```
 
 ## Why Garage over MinIO
 
