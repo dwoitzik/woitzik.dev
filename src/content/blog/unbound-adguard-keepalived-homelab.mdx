@@ -458,7 +458,7 @@ Restart Keepalived on the primary and it reclaims the VIP automatically.
 
 - All devices point to `10.0.20.5`, a single address that never changes
 - AdGuard filters queries (blocklists, custom rules), then Unbound resolves them recursively
-- If the primary Pi goes down, the backup takes over the VIP after about 3.5 seconds by the VRRP timers (calculated, not timed with a pulled plug); if only its AdGuard or Unbound stops answering, the DNS check moves the VIP after two failed runs
+- If the primary Pi goes down, the backup takes over the VIP after about 3.6 seconds by the VRRP timers (3 × advert_int plus skew; calculated, not timed with a pulled plug); if only its AdGuard or Unbound stops answering, the DNS check moves the VIP after two failed runs
 - Filter lists and config sync to the replica every 15 minutes
 - The sysctl task raises the kernel's socket buffer limit to 4 MB, so Unbound's `so-rcvbuf: 4m` and `so-sndbuf: 4m` actually take effect
 - DNSSEC validation is configured with the image's root trust anchor, with `fritz.box` marked insecure (see above)
