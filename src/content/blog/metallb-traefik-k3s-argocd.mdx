@@ -2,7 +2,7 @@
 title: "MetalLB + Traefik on k3s: Fix LoadBalancer Stuck in Pending"
 description: "On bare-metal k3s, a LoadBalancer Service stays <pending>. Disable ServiceLB, give MetalLB an L2 IP pool and put Traefik behind it, all managed with ArgoCD."
 date: "2026-05-18"
-updated: "2026-11-25"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Homelab", "Networking"]
 ---
 
@@ -22,7 +22,7 @@ Kubernetes delegates `LoadBalancer` provisioning to a cloud controller. On bare 
 
 MetalLB fills this gap. Its controller assigns IPs from a pool you define, and in L2 mode its speaker pods answer ARP requests for each assigned IP on your local network, so the service is reachable like any other device on the subnet. One node at a time owns each IP and receives all its traffic; kube-proxy spreads it to the pods from there. If that node fails, another speaker takes over the announcement.
 
-On k3s, disable ServiceLB first (`--disable servicelb` on the servers); otherwise, it competes with MetalLB for the same Services. My cluster also runs with `--disable traefik`, for reasons covered in Step 3.
+On k3s, disable ServiceLB first (`--disable servicelb` on the servers). The k3s docs say this is necessary if you want to run a different load balancer such as MetalLB, and that with ServiceLB disabled, LoadBalancer Services stay `pending` until another load balancer is installed, while their NodePorts are still allocated on every node. My cluster also runs with `--disable traefik`, for reasons covered in Step 3.
 
 ## The Architecture
 
@@ -44,7 +44,7 @@ MetalLB owns the IP. Traefik owns the routing. ArgoCD owns both.
 
 ## Step 1: Deploy MetalLB via ArgoCD
 
-MetalLB ships as a Helm chart. The ArgoCD Application is minimal:
+MetalLB ships as a Helm chart. This is the ArgoCD Application from my repo, with one long comment shortened:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -56,8 +56,39 @@ spec:
   project: default
   source:
     repoURL: https://metallb.github.io/metallb
-    targetRevision: 0.14.3
+    targetRevision: 0.16.2
     chart: metallb
+    helm:
+      values: |
+        controller:
+          resources:
+            requests:
+              cpu: 10m
+              memory: 96Mi
+            limits:
+              memory: 192Mi
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+        speaker:
+          priorityClassName: node-daemon
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          tolerations:
+            - key: node-role.kubernetes.io/control-plane
+              operator: Exists
+              effect: NoSchedule
+          # L2 only: no BGPAdvertisement exists, the FRR sidecar sat idle and crash-looped.
+          frr:
+            enabled: false
+        # 0.16 makes frr-k8s the default BGP backend and deploys its DaemonSet; L2-only here.
+        frrk8s:
+          enabled: false
   destination:
     server: https://kubernetes.default.svc
     namespace: metallb-system
@@ -67,7 +98,12 @@ spec:
       selfHeal: true
     syncOptions:
       - CreateNamespace=true
+      - ServerSideApply=true
 ```
+
+(The repo version also carries an `ignoreDifferences` entry for the `caBundle` field of the `bgppeers.metallb.io` CRD's conversion webhook.)
+
+The values worth a look are the two BGP switches at the bottom. The chart turns on parts for BGP routing even if you only ever announce with layer 2: in chart 0.14.3, `speaker.frr.enabled` defaults to `true` and puts an FRR container into every speaker pod; in 0.16.2, `frrk8s.enabled` defaults to `true` and deploys frr-k8s as the BGP backend. My cluster only uses an `L2Advertisement`, and the idle FRR container was crash-looping, more than 1,000 restarts per speaker pod over nine days. I switched it off in August 2026 and switched frr-k8s off when I moved to chart 0.16.2. If you only use layer 2, do the same.
 
 This deploys the MetalLB controller and speaker pods but does not configure any IP pools yet. The configuration lives in a separate ArgoCD Application that points at your Git repository.
 
@@ -83,8 +119,10 @@ metadata:
   name: first-pool
   namespace: metallb-system
 spec:
+  # 10.0.20.205 is the rybbit LXC's static address (terraform/stacks/proxmox/lxc.tf).
   addresses:
-  - 10.0.20.200-10.0.20.240
+  - 10.0.20.200-10.0.20.204
+  - 10.0.20.206-10.0.20.240
 ---
 apiVersion: metallb.io/v1beta1
 kind: L2Advertisement
@@ -96,7 +134,9 @@ spec:
   - first-pool
 ```
 
-The range `10.0.20.200-10.0.20.240` sits inside VLAN 20 (the server VLAN) but outside the DHCP range, so it can't collide with dynamically assigned devices. That pool is 41 usable addresses; the [IPv4 subnet calculator](https://woitzik.dev/tools/subnet-calculator/) tells you what a prefix actually yields before you commit a range to a pool.
+The range sits inside VLAN 20 (the server VLAN), and it has to stay clear of two things: the router's DHCP pool and every static address on the segment. MetalLB answers ARP for whatever it assigns, so an overlap means two machines answering for one IP.
+
+I got both wrong at first. Until November 2026, my VLAN 20 DHCP pool spanned `.10-.254`, which covered the whole MetalLB range; since 2026-11-15 it is `10.0.20.150-10.0.20.199`, which nothing static uses. On the same day it turned out that `10.0.20.205` was the static address of one of my LXC containers, right inside the pool. At that point `.200` to `.204` were already assigned, so the next LoadBalancer Service would have received `.205`. The pool is now split around it, which leaves 40 usable addresses. The [IPv4 subnet calculator](https://woitzik.dev/tools/subnet-calculator/) tells you what a prefix actually yields before you commit a range to a pool.
 
 The separate ArgoCD Application that applies this config:
 
@@ -112,6 +152,10 @@ spec:
     repoURL: https://github.com/dwoitzik/homelab-infrastructure.git
     targetRevision: HEAD
     path: kubernetes/system/metallb-config
+    # The root app already owns this application.yml; without the exclude,
+    # this app would manage its own Application too.
+    directory:
+      exclude: application.yml
   destination:
     server: https://kubernetes.default.svc
     namespace: metallb-system
@@ -121,11 +165,11 @@ spec:
       selfHeal: true
 ```
 
-Splitting the Helm chart deployment from the CRD configuration into two separate Applications is intentional. The MetalLB CRDs must exist before the configuration resources can be applied. Sync waves can order that inside a single Application, but two Applications make the dependency explicit: on a fresh cluster, `metallb-config` simply retries until the chart has installed the CRDs.
+Splitting the Helm chart deployment from the CRD configuration into two separate Applications is intentional. `IPAddressPool` and `L2Advertisement` only exist as resource types once the chart has installed MetalLB's CRDs. Sync waves can order that inside a single Application; two Applications make the dependency explicit instead. My Applications have no `retry` block, so on a fresh cluster I don't count on an automatic retry: once `metallb` is healthy, check that `metallb-config` is synced, and sync it again if its first attempt ran before the CRDs existed.
 
 ## Step 3: Traefik as the Ingress Controller
 
-k3s ships with Traefik by default, but managing it through ArgoCD gives you version control and declarative configuration. With the bundled Traefik disabled (`--disable traefik`), deploy your own:
+k3s ships with Traefik by default, but managing it through ArgoCD gives you version control and declarative configuration. With the bundled Traefik disabled (`--disable traefik`), deploy your own. My repo runs Traefik chart 42.4.3 (Traefik v3.7.20); this excerpt keeps the values that matter for this post and leaves out the CrowdSec plugin, probes, resources and access log settings:
 
 ```yaml
 apiVersion: argoproj.io/v1alpha1
@@ -137,24 +181,51 @@ spec:
   project: default
   source:
     repoURL: https://helm.traefik.io/traefik
-    targetRevision: 27.0.2
+    targetRevision: 42.4.3
     chart: traefik
     helm:
       values: |
         ports:
           web:
-            redirectTo:
-              port: websecure
+            http:
+              redirections:
+                entryPoint:
+                  to: websecure
+                  scheme: https
+                  permanent: true
           websecure:
-            tls:
-              enabled: true
+            http:
+              tls:
+                enabled: true
+        service:
+          spec:
+            externalTrafficPolicy: Local
         ingressRoute:
           dashboard:
-            enabled: true
+            enabled: false
         tlsStore:
           default:
             defaultCertificate:
               secretName: wildcard-yourdomain-tls
+        updateStrategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxUnavailable: 0
+            maxSurge: 1
+        deployment:
+          replicas: 2
+        affinity:
+          podAntiAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+              - weight: 100
+                podAffinityTerm:
+                  labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: traefik
+                  topologyKey: kubernetes.io/hostname
+        podDisruptionBudget:
+          enabled: true
+          minAvailable: 1
   destination:
     server: https://kubernetes.default.svc
     namespace: kube-system
@@ -162,23 +233,28 @@ spec:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
 ```
 
-Three deliberate decisions here:
+The decisions in there:
 
-**`web.redirectTo: websecure`** redirects all HTTP traffic to HTTPS at the ingress level, so no application has to handle it.
+**`web.http.redirections`** redirects all HTTP traffic to HTTPS at the ingress level, permanently, so no application has to handle it.
 
-**`tlsStore.default.defaultCertificate`** makes the [wildcard certificate](/blog/cert-manager-wildcard-k3s-cloudflare/) the default for every Ingress that doesn't specify its own. Every service behind Traefik gets HTTPS automatically.
+**`tlsStore.default.defaultCertificate`** makes the [wildcard certificate](/blog/cert-manager-wildcard-k3s-cloudflare/) the default for every route that doesn't specify its own. Every service behind Traefik gets HTTPS automatically.
 
-**`ingressRoute.dashboard.enabled: true`** is the chart default, written out on purpose. The setting does not switch the dashboard itself on or off (the chart always starts Traefik with `--api.dashboard=true`). It controls whether the chart creates an IngressRoute for it, and that route only listens on the internal `traefik` entrypoint (port 9000), which the LoadBalancer Service does not expose. So the dashboard, which shows routing configuration and middleware details, stays off the network, and `kubectl port-forward -n kube-system deploy/traefik 9000:9000` reaches it at `http://localhost:9000/dashboard/`. Setting it to `false` does not hide anything further: it only leaves the dashboard with no route at all, so port-forward stops working too. If you want it on a hostname, add your own IngressRoute on `websecure` to `api@internal` behind an auth middleware, which is what my repo does with Authelia.
+**Two replicas with soft anti-affinity** prefer different nodes without risking a Pending pod on a small cluster, and `maxUnavailable: 0` with `maxSurge: 1` means an update only removes an old pod once a new one is ready.
 
-One setting this Service does not show matters later if you add Traefik middlewares: without `externalTrafficPolicy: Local`, Traefik sees a node address instead of the client IP, and [Traefik rate limiting on k3s](/blog/traefik-rate-limit-middleware-k3s/) then puts every visitor into one bucket.
+**`ingressRoute.dashboard.enabled: false`** is the chart 42 default, written out on purpose: the chart creates no route for the dashboard, and the internal `traefik` entrypoint is not exposed by the LoadBalancer Service. If you want the dashboard on a hostname, add your own IngressRoute on `websecure` to `api@internal` behind an auth middleware, which is what my repo does with Authelia.
 
-These value names match chart 27.x. Newer major versions of the Traefik chart renamed some of them (the HTTP redirect in particular), so check the chart's changelog before bumping `targetRevision`.
+**`externalTrafficPolicy: Local`** keeps the client address and has a catch; it gets its own section below.
+
+If you copy values from an older guide (an earlier version of this post included), check the key names. Chart 27 called the redirect `ports.web.redirectTo` and put TLS at `ports.websecure.tls`; chart 42 wants `ports.web.http.redirections` and `ports.websecure.http.tls`. I went from Traefik v2.11 to v3 in November 2026, first to chart 28, then to 42.
 
 ## Step 4: Verify MetalLB Assignment
 
-After deploying both Applications and syncing, check that Traefik received an external IP:
+After deploying the Applications and syncing, check that Traefik received an external IP:
 
 ```bash
 kubectl get svc -n kube-system traefik
@@ -186,8 +262,8 @@ kubectl get svc -n kube-system traefik
 
 Expected output:
 ```
-NAME      TYPE           CLUSTER-IP     EXTERNAL-IP    PORT(S)
-traefik   LoadBalancer   10.43.x.x      10.0.20.200    80:xxx/TCP,443:xxx/TCP
+NAME      TYPE           CLUSTER-IP    EXTERNAL-IP   PORT(S)
+traefik   LoadBalancer   10.43.26.11   10.0.20.200   80:30241/TCP,443:30777/TCP
 ```
 
 If `EXTERNAL-IP` shows `<pending>`, MetalLB is not yet running or the IP pool is not configured. Check the MetalLB speaker logs:
@@ -196,16 +272,43 @@ If `EXTERNAL-IP` shows `<pending>`, MetalLB is not yet running or the IP pool is
 kubectl logs -n metallb-system -l app.kubernetes.io/component=speaker
 ```
 
+An external IP in `kubectl` only says MetalLB assigned it. Test the path your devices take, from a second machine on the same LAN. MetalLB records which node announces each address:
+
+```bash
+kubectl get servicel2statuses.metallb.io -n metallb-system
+```
+
+On my cluster that showed `vm-srv-k3s-13`. On one of my Raspberry Pis, the ARP table agreed, `10.0.20.200` had the same MAC address as `10.0.20.13`, and a request through the address got through:
+
+```bash
+ip neigh show | grep -E "^10\.0\.20\.(200|11|12|13) "
+curl -sS -o /dev/null -m 5 -w "%{http_code} from %{remote_ip}\n" https://headscale.woitzik.dev/health
+```
+
+The curl returned `200 from 10.0.20.200`, and plain HTTP on the address answered with a `301` to HTTPS.
+
+## externalTrafficPolicy Local and the Client IP
+
+With the default policy, `Cluster`, kube-proxy rewrites the source address to the node that forwarded the request, so Traefik never sees the real client. That broke the Home Assistant login for me: its login flow is bound to the client address, and with two Traefik replicas the forwarding node, and with it the address, kept changing, so the Companion app login aborted with `IP address changed`. It also matters for middlewares: with `Cluster`, [Traefik rate limiting on k3s](/blog/traefik-rate-limit-middleware-k3s/) puts every visitor into one bucket.
+
+Since 2026-12-05 my Traefik Service runs with `externalTrafficPolicy: Local`. For a client on the same network, Traefik now logs the client itself; a health check from my Pi shows up as `10.0.20.2`. `Local` only removes kube-proxy's own SNAT: anything that NATs in front of the cluster, such as a router between networks, still hides the client.
+
+`Local` also changes the path. A node only forwards to Traefik pods on that same node, and its NodePort does not answer at all on nodes without one. MetalLB follows that rule too: in layer 2 mode it only announces the address from a node with a Traefik endpoint that can serve. The address follows your Traefik pods around.
+
+That took two of my Raspberry Pis offline. In June 2026 they got an iptables DNAT rule that sent `10.0.20.200:443` straight to Traefik's HTTPS NodePort on `vm-srv-k3s-11`, because back then they were k3s agents and couldn't reach the address through the cluster network. Under `Cluster`, every node's NodePort forwards, so the rule worked for months. Under `Local`, it only kept working because one replica happened to run on k3s-11. On 2026-12-10 at 06:32 UTC, a Renovate update of Traefik's plugin image replaced both pods, the new ones landed on the other two nodes, the NodePort on k3s-11 went quiet, and both Pis lost their connection to my Headscale server. The Pis are no longer cluster nodes, so the fix was to delete the rule the same day; they reach the address directly now. My pull request for `Local` had listed what it might break (allowlists, auth rules, the Cloudflare tunnel), but not a NAT rule on two other machines.
+
+Before you switch to `Local`, search your configs for anything that talks to a NodePort or a node address directly: NAT rules, health checks, port forwards on the router, scripts.
+
 ## The Result
 
 Once MetalLB and Traefik are running:
 
-- Any Service of type `LoadBalancer` in the cluster gets a real IP from the `10.0.20.200-10.0.20.240` pool
-- Any Ingress resource gets automatic HTTPS via the wildcard certificate
+- Any Service of type `LoadBalancer` in the cluster gets a real IP from the `10.0.20.200-10.0.20.240` pool (minus `.205`)
+- Any route gets automatic HTTPS via the wildcard certificate
 - HTTP is redirected to HTTPS at the edge, with no application configuration
 - Everything is GitOps-managed: a `git push` is the only deployment mechanism
 
-Point your DNS wildcard (`*.yourdomain.com`) at `10.0.20.200` and every Ingress you create is immediately reachable with valid TLS. Since the wildcard depends on that exact address, pin it on the Traefik Service with MetalLB's `loadBalancerIPs` annotation instead of relying on Traefik happening to get the first IP in the pool.
+Point your DNS wildcard (`*.yourdomain.com`) at `10.0.20.200` and every route you create is immediately reachable with valid TLS. Since the wildcard depends on that exact address, pin it on the Traefik Service with MetalLB's `metallb.io/loadBalancerIPs` annotation instead of relying on Traefik happening to get the first IP in the pool. My own Traefik Service is not pinned yet: it holds `10.0.20.200` because MetalLB assigned it from the pool, and nothing in my config asks for that address.
 
 ---
 
