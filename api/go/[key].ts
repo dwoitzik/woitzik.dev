@@ -227,6 +227,14 @@ const VERIFIED: Record<string, Set<string>> = {
 const PARTNERS: Record<string, string> = {
   // KodeKloud via Awin (advertiser 35441). Added 2026-12-10.
   kodekloud: "https://www.awin1.com/cread.php?awinmid=35441&awinaffid=3153762",
+  // Awin deep links (ued = URL-encoded landing page) to the free resources
+  // KodeKloud named in its partner welcome mail, 2026-12-10.
+  "kodekloud-free-labs":
+    "https://www.awin1.com/cread.php?awinmid=35441&awinaffid=3153762&ued=https%3A%2F%2Fkodekloud.com%2Fstudio%2F",
+  "kodekloud-free-courses":
+    "https://www.awin1.com/cread.php?awinmid=35441&awinaffid=3153762&ued=https%3A%2F%2Fkodekloud.com%2Fcourses",
+  "kodekloud-100-days-devops":
+    "https://www.awin1.com/cread.php?awinmid=35441&awinaffid=3153762&ued=https%3A%2F%2Fkodekloud.com%2F100-days-of-devops",
 };
 
 // Non-Amazon partner deeplinks (Awin: Thalia, Reichelt, Conrad), used only
