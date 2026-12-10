@@ -2,7 +2,7 @@
 title: "kube-prometheus-stack and Loki on k3s with Grafana SSO"
 description: "kube-prometheus-stack and Loki on bare-metal k3s via ArgoCD: logs on Garage S3, Promtail on non-k8s nodes, MikroTik SNMP and Grafana login via Authelia OIDC."
 date: "2026-07-04"
-updated: "2026-11-25"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Homelab", "Monitoring"]
 ---
 
@@ -12,7 +12,9 @@ import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 When something breaks at 2am, you need metrics, logs, and alerts that tell you what happened. This is the observability stack on my bare-metal k3s cluster: `kube-prometheus-stack` for metrics and alerting, Loki with Garage S3 for log persistence, Promtail collecting logs from non-Kubernetes nodes via Ansible, SNMP metrics from the MikroTik router, and Grafana with Authelia OIDC, so there is one login for everything. It all runs on a [BMAX Mini PC\*](/go/4bv3yF1) with a [MikroTik RB5009\*](/go/4w08b21) handling the network.
 
-**Update (2026-12-09):** a few parts of this stack have changed since July. Pod logs now ship through Grafana Alloy; the Promtail DaemonSet from step 4 was removed on 2026-11-15. Prometheus and Loki keep their local state on a separate `nfs-hdd` storage class backed by the HDD, not on `nfs-client`, to take write load off the host's NVMe, and Prometheus also has `retentionSize: 12GiB`. The charts are at kube-prometheus-stack 93.11.1 and Loki 6.55.0. Loki chunks still go to Garage S3, and the Ansible Promtail on non-Kubernetes nodes (step 5) is unchanged.
+**Update (2026-12-09):** a few parts of this stack have changed since July. Pod logs now ship through Grafana Alloy; the Promtail DaemonSet from step 4 was removed on 2026-11-15. Prometheus and Loki keep their local state on a separate `nfs-hdd` storage class backed by the HDD, not on `nfs-client`, to take write load off the host's NVMe, and Prometheus also has `retentionSize: 12GiB`. The charts are at kube-prometheus-stack 93.11.1 and Loki 6.55.0. Loki chunks still go to Garage S3. The Ansible Promtail on non-Kubernetes nodes (step 5) still runs, but since 2026-11-25 it finds Docker containers through `docker_sd_configs` and pushes to `https://loki.woitzik.dev`.
+
+**Update (2026-12-10):** step 5 and the architecture diagram now match the repo, and step 3 shows the Vault-backed ExternalSecret for the Loki S3 keys instead of a plain Secret.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -21,9 +23,9 @@ When something breaks at 2am, you need metrics, logs, and alerts that tell you w
 ```
 Metrics                          Logs
 ───────                          ────
-kube-prometheus-stack            Promtail (k8s DaemonSet)
+kube-prometheus-stack            Grafana Alloy (k8s DaemonSet)
   ├── Prometheus (30d retention)   ├── All pod logs
-  ├── Alertmanager                 └── System logs
+  ├── Alertmanager                 └── k3s node journals
   └── node-exporter (k8s)
                                  Promtail (Ansible, bare-metal)
 SNMP Exporter                      ├── /var/log/syslog
@@ -98,7 +100,7 @@ spec:
                 maxLines: 1000
 ```
 
-**`crds.enabled`**: the CRD switch is a top-level chart value, not part of the `prometheusOperator` block. Helm ignores unknown keys without an error, so `prometheusOperator.crds.enabled: false` does nothing and the chart installs the CRDs anyway. I let the chart install them and sync the Application with `ServerSideApply=true`: the Prometheus Operator CRDs are too large for the `last-applied-configuration` annotation a client-side apply writes, and the sync fails without it. If you want to manage the CRDs yourself, set the top-level `crds.enabled: false`.
+**`crds.enabled`**: the CRD switch is a top-level chart value, not part of the `prometheusOperator` block. Helm ignores unknown keys without an error, so `prometheusOperator.crds.enabled: false` does nothing and the chart installs the CRDs anyway. I let the chart install them and sync the Application with `ServerSideApply=true`: the Prometheus Operator CRDs are too large for the `last-applied-configuration` annotation a client-side apply writes, and the sync fails without it. In this repo the option went in on 2026-05-17 to fix a Grafana out-of-sync error in this Application. If you want to manage the CRDs yourself, set the top-level `crds.enabled: false`.
 
 **`retention: 30d`** on an `nfs-client` PVC: Prometheus data survives pod restarts and node reboots. Without `storageSpec`, metrics live only in the pod's ephemeral storage.
 
@@ -260,19 +262,35 @@ kubectl exec -it -n apps deploy/garage -- \
   /garage bucket allow loki-data --read --write --owner --key loki-key
 ```
 
-Then create the credentials secret:
+The key ID and secret go into Vault, and an ExternalSecret syncs them into the `loki-s3-secrets` Secret that the `extraEnv` block reads:
 
 ```yaml
-apiVersion: v1
-kind: Secret
+# kubernetes/system/monitoring/loki-external-secret.yml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
 metadata:
   name: loki-s3-secrets
   namespace: monitoring
-type: Opaque
-stringData:
-  access-key-id: "<garage-key-id>"
-  secret-access-key: "<garage-secret-key>"
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: loki-s3-secrets
+    creationPolicy: Merge
+  data:
+    - secretKey: access-key-id
+      remoteRef:
+        key: secret/garage
+        property: loki-access-key-id
+    - secretKey: secret-access-key
+      remoteRef:
+        key: secret/garage
+        property: loki-secret-access-key
 ```
+
+With `creationPolicy: Merge`, the External Secrets Operator only writes these keys into a Secret that already exists. On a fresh install, use `creationPolicy: Owner` so it creates the Secret itself.
 
 <NewsletterCTA />
 
@@ -349,13 +367,14 @@ The Promtail config ships system logs, auth logs, and Docker container logs to L
 
 ```yaml
 clients:
-  - url: http://{{ monitoring_core_host }}:3100/loki/api/v1/push
+  - url: {{ loki_push_url }}
 
 scrape_configs:
   - job_name: system
     static_configs:
       - targets: [localhost]
         labels:
+          job: syslog
           host: {{ inventory_hostname }}
           __path__: /var/log/syslog
 
@@ -363,29 +382,29 @@ scrape_configs:
     static_configs:
       - targets: [localhost]
         labels:
+          job: auth
           host: {{ inventory_hostname }}
           __path__: /var/log/auth.log
 
   - job_name: docker
-    static_configs:
-      - targets: [localhost]
-        labels:
-          host: {{ inventory_hostname }}
-          __path__: /var/lib/docker/containers/*/*-json.log
-    pipeline_stages:
-      - json:
-          expressions:
-            output: log
-            stream: stream
-            container: attrs.name
-      - labels:
-          stream:
-          container:
-      - output:
-          source: output
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 30s
+    relabel_configs:
+      - target_label: job
+        replacement: docker
+      - target_label: host
+        replacement: {{ inventory_hostname }}
+      - source_labels: ['__meta_docker_container_name']
+        regex: '/(.*)'
+        target_label: container
+      - source_labels: ['__meta_docker_container_log_stream']
+        target_label: stream
 ```
 
-One caveat on the `container: attrs.name` line, which is in the repo exactly like this: Docker's `json-file` driver only writes an `attrs` object when the daemon or container sets the `labels`, `env` (or their regex variants) or `tag` log options, and none of them adds the container name under `name`. This repo's `daemon.json` only sets `max-size` and `max-file`, so `attrs.name` never matches and the `container` label stays unset; only `stream` ends up as a label. To get container names, use Promtail's `docker_sd_configs`, which reads them from the Docker API, and relabel `__meta_docker_container_name` into a label.
+`loki_push_url` is set in `ansible/group_vars/all/common.yml` to `https://loki.woitzik.dev/loki/api/v1/push`, so the nodes push through the Loki ingress, not to a host port. The DMZ hosts override it in their own group_vars.
+
+Until 2026-11-25 the Docker job tailed `/var/lib/docker/containers/*/*-json.log` and took the container label from `attrs.name` in each line. That never worked: Docker's `json-file` driver only writes an `attrs` object when the daemon or container sets the `labels`, `env` (or their regex variants) or `tag` log options, and none of them adds the container name under `name`. This repo's `daemon.json` only sets `max-size` and `max-file`, so the `container` label stayed unset and only `stream` ended up as a label. `docker_sd_configs` reads the names from the Docker API instead, which is why the Promtail container now mounts `/var/run/docker.sock` read-only.
 
 ## Step 6: SNMP Monitoring for MikroTik
 
