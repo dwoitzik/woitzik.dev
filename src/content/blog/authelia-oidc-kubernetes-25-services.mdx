@@ -1,8 +1,8 @@
 ---
 title: "Authelia OIDC on Kubernetes: SSO for Proxmox, Grafana, ArgoCD"
-description: "One Authelia instance on k3s gives 25+ services a single login via OIDC and Traefik ForwardAuth, backed by CNPG Postgres, Redis sessions and secrets in Vault."
+description: "One Authelia instance on k3s puts 34 hostnames behind a single login via Traefik ForwardAuth and OIDC, backed by CNPG Postgres, Redis sessions and secrets in Vault."
 date: "2026-08-06"
-updated: "2026-11-04"
+updated: "2026-12-10"
 tags: ["Kubernetes", "Security", "Homelab", "SSO"]
 ---
 
@@ -10,7 +10,7 @@ import ProductCTA from "@components/ProductCTA.astro";
 
 <em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
 
-Every internal service in my homelab goes through the same authentication gate: Authelia. Proxmox, PBS, Grafana, ArgoCD, Headscale, Uptime Kuma, Paperless, Nextcloud: 25+ web services, one login, one session, one set of access rules. The OIDC provider, the Postgres backend, the session store, and the secrets all run inside k3s, backed by CNPG, Redis, and Vault.
+Every internal service in my homelab goes through the same authentication gate: Authelia. Proxmox, PBS, Grafana, ArgoCD, Headscale, Uptime Kuma, Paperless, Nextcloud: 34 hostnames behind the ForwardAuth middleware plus the OIDC clients, one login, one session, one set of access rules. The OIDC provider, the Postgres backend, the session store, and the secrets all run inside k3s, backed by CNPG, Redis, and Vault.
 
 Below is the full implementation: how the pieces fit together, why I made certain design decisions, and the specific bugs that bit me along the way. The first Authelia deployment on this cluster, with its five startup failure modes, is covered in the [k3s, Authelia and Longhorn on Proxmox build log](/blog/k3s-authelia-proxmox-homelab/); this post is the OIDC setup that grew out of it.
 
@@ -24,7 +24,7 @@ Authelia runs as a Kubernetes Deployment in the `apps` namespace, protected by t
 2. **Redis:** session store, a single `redis-authelia` StatefulSet in `database` with AOF persistence on its own volume, so sessions survive a Redis restart
 3. **Vault:** hmac_secret, OIDC private keys, JWT secrets, session secrets
 
-The Traefik ForwardAuth middleware sits in front of every service. When a request hits Traefik, the middleware sends a verification request to Authelia's `/api/verify` endpoint. Authelia checks the session cookie against the access rules and returns 200 if the request is allowed. Otherwise it returns a 302 redirect to the login portal for browsers, or a 401 for requests that can't follow one. (Since Authelia 4.38, `/api/verify` is the legacy endpoint; new setups should use `/api/authz/forward-auth`.)
+The Traefik ForwardAuth middleware sits in front of every service. When a request hits Traefik, the middleware sends a verification request to Authelia's `/api/verify` endpoint. Authelia checks the session cookie against the access rules and returns 200 if the request is allowed. Otherwise it returns a 302 redirect to the login portal for browsers, or a 401 for requests that can't follow one. (`/api/verify` is the legacy endpoint; new setups should use `/api/authz/forward-auth`.)
 
 ```yaml
 # kubernetes/apps/authelia/middleware.yml
@@ -37,6 +37,8 @@ spec:
   forwardAuth:
     address: http://authelia.apps.svc.cluster.local:9091/api/verify?rd=https://auth.woitzik.dev/
     trustForwardHeader: true
+    # Authelia's verify responses are a few hundred bytes; cap them.
+    maxResponseBodySize: 1048576
     authResponseHeaders:
       - Remote-User
       - Remote-Groups
@@ -57,7 +59,7 @@ identity_providers:
     clients:
       - client_id: 'proxmox'
         client_name: 'Proxmox VE'
-        client_secret: '$argon2id$v=19$m=65536,t=3,p=4$...'  # hash only
+        client_secret: '<argon2id hash of the client secret>'  # hash only
         public: false
         authorization_policy: two_factor
         redirect_uris:
@@ -67,7 +69,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic'
       - client_id: 'pbs'
         client_name: 'Proxmox Backup Server'
-        client_secret: '$argon2id$v=19$m=65536,t=3,p=4$...'
+        client_secret: '<argon2id hash of the client secret>'
         public: false
         authorization_policy: two_factor
         redirect_uris:
@@ -77,7 +79,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic'
       - client_id: 'argocd'
         client_name: 'Argo CD'
-        client_secret: '$argon2id$v=19$m=65536,t=3,p=4$...'
+        client_secret: '<argon2id hash of the client secret>'
         public: false
         authorization_policy: two_factor
         redirect_uris:
@@ -86,7 +88,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic'
       - client_id: 'grafana'
         client_name: 'Grafana'
-        client_secret: '$argon2id$v=19$m=65536,t=3,p=4$...'
+        client_secret: '<argon2id hash of the client secret>'
         public: false
         authorization_policy: two_factor
         redirect_uris:
@@ -95,7 +97,7 @@ identity_providers:
         token_endpoint_auth_method: 'client_secret_basic'
       - client_id: 'headscale'
         client_name: 'Headscale'
-        client_secret: '$argon2id$v=19$m=65536,t=3,p=4$...'
+        client_secret: '<argon2id hash of the client secret>'
         public: false
         authorization_policy: two_factor
         redirect_uris:
@@ -106,7 +108,7 @@ identity_providers:
 
 The redirect URIs have to match what each service actually sends, character for character. Proxmox VE and PBS redirect back to their web UI origin (`https://pve.woitzik.dev`, `https://backup.woitzik.dev`), not to a dedicated callback path. Headscale's callback path is `/oidc/callback`, and Grafana's generic OAuth integration uses `/login/generic_oauth`. The `client_secret` values are argon2id hashes: Authelia only needs the hash to verify the secret, and the plaintext lives in each service's own OIDC settings, so the hash can sit in Git.
 
-Key detail: every client uses `client_secret_basic`, including ArgoCD. I originally had ArgoCD on `client_secret_post`, assuming it sent the secret in the POST body. It doesn't. ArgoCD's built-in OIDC client (not Dex) sends client credentials via HTTP Basic auth, and Authelia rejects a client that authenticates with a method other than the configured one with `invalid_client`. Setting `token_endpoint_auth_method: client_secret_basic` on the ArgoCD client fixed the login.
+Key detail: every client uses `client_secret_basic`, including ArgoCD. I originally had ArgoCD on `client_secret_post`, assuming it sent the secret in the POST body. ArgoCD's built-in OIDC client (not Dex) gets its token through golang.org/x/oauth2 in auto-detect mode, which tries HTTP Basic auth first and only falls back to the POST body if that request fails. Authelia rejects a client that authenticates with a method other than the configured one with `invalid_client`, so with the client on `client_secret_post` the first Basic attempt fails, and that was the error in the report. Whether the POST fallback then went through and the failure only showed up in the logs, I honestly don't know anymore. Setting `token_endpoint_auth_method: client_secret_basic` on the ArgoCD client matches what ArgoCD tries first, and the `invalid_client` error is gone.
 
 ## Secrets in Vault
 
@@ -194,13 +196,13 @@ A daily `ScheduledBackup` creates a full base backup. WAL archiving plus daily b
 
 One gotcha: Authelia's Postgres schema version can get ahead of the running image. Once a newer Authelia image has migrated the database, an older image running against it hits a schema mismatch, for example when a Renovate bump is reverted or a tag is pinned back.
 
-The fix was to bump the image version to match the schema:
+That is what happened here. The image had been running as `latest`, which had already migrated the database to schema version 24. Pinning it to `4.38.18` to satisfy the Kyverno no-latest policy put an older binary on that database. Authelia's storage startup check refuses a schema newer than the latest migration the binary knows, so this fails at startup, not at login. The fix, two and a half hours later, was to bump the image version to match the schema:
 
 ```yaml
 image: ghcr.io/authelia/authelia:4.39.20  # matches DB schema v24
 ```
 
-But the symptom was confusing: Authelia reported healthy in ArgoCD, the pods were running, but login attempts returned 500 errors. The health check endpoint (`/api/health`) only reports that Authelia's HTTP server is answering. It doesn't check database schema compatibility.
+What the symptom looked like on the day, I honestly don't know anymore. The commits only record the pin and the fix.
 
 ## Access Control Rules
 
@@ -208,16 +210,23 @@ The access_control section defines who can access what:
 
 ```yaml
 access_control:
+  default_policy: 'one_factor'
   rules:
-    - domain: auth.woitzik.dev
-      policy: bypass
-    - domain: "*.woitzik.dev"
-      policy: two_factor
+    - domain: 'auth.woitzik.dev'
+      policy: 'bypass'
+    - domain: 'pve.woitzik.dev'
+      policy: 'two_factor'
+      subject:
+        - 'group:admins'
+    - domain: '*.woitzik.dev'
+      policy: 'two_factor'
 ```
 
-Critical detail: `auth.woitzik.dev` must be the **first** rule. Authelia matches rules top-down and stops at the first match. If the wildcard `*.woitzik.dev → two_factor` rule comes before the `auth.woitzik.dev → bypass` rule, Authelia redirects to itself in an infinite loop.
+`default_policy` only applies to requests no rule matches. The `pve.woitzik.dev` rule only matches members of `admins`; anyone else falls through to the wildcard rule, which also asks for two_factor.
 
-I hit this bug during initial setup. The logs showed repeated 302 redirects from `auth.woitzik.dev` back to itself. That looks like a broken redirect URL or cookie domain, but it was the rule order.
+I keep `auth.woitzik.dev` as the **first** rule. Authelia matches rules top-down and stops at the first match, so with the wildcard `*.woitzik.dev → two_factor` rule first, the portal's own domain would fall under `two_factor` instead of `bypass`.
+
+I hit a redirect loop on `auth.woitzik.dev` during setup and moved the bypass rule to the top to fix it. The same commit also pinned the image from `latest` to `4.38.18` and turned the log level down from debug to info, so I can't prove the rule order alone was the cause. The order stayed.
 
 ## The Two-Replica Setup
 
@@ -241,7 +250,7 @@ spec:
               port: 9091
 ```
 
-Both probes hit `/api/health`, which, as the schema bug showed, only confirms that the process is serving. Blackbox Exporter probes the same endpoint as well, but against Authelia's ClusterIP, not through Traefik, so it does not cover ingress, TLS or routing either.
+Both probes hit `/api/health`, which only confirms that the process is serving. Blackbox Exporter probes the same endpoint as well, but against Authelia's ClusterIP, not through Traefik, so it does not cover ingress, TLS or routing either.
 
 ## What I'd Change
 
@@ -253,7 +262,7 @@ Two things, if starting over:
 
 ---
 
-SSO across 25+ services is the same problem in enterprise Azure: Entra ID is the OIDC provider, app registrations replace the Authelia client definitions, and Conditional Access policies replace the `access_control` rules. The scale is different (Entra ID handles millions of identities), but the pattern is identical: centralize authentication, put every service behind one gate, and keep the access rules in one place.
+SSO across 34 hostnames is the same problem in enterprise Azure: Entra ID is the OIDC provider, app registrations replace the Authelia client definitions, and Conditional Access policies replace the `access_control` rules. The scale is different (Entra ID handles millions of identities), but the pattern is identical: centralize authentication, put every service behind one gate, and keep the access rules in one place.
 
 Most of the debugging above happened at a shell prompt, grepping logs and testing OIDC flows with `curl`, not in a dashboard. [The Linux Command Line\*](/go/4gEAhv9) is still the book I'd hand someone who wants to get faster at that part.
 
