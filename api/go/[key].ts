@@ -219,6 +219,16 @@ const VERIFIED: Record<string, Set<string>> = {
   ]),
 };
 
+// Non-Amazon partner programmes that are not tied to an ASIN: key -> full
+// tracking URL, sent to every visitor regardless of country. Checked before
+// the ASIN lookup, so a key must not appear in both maps. Every post that
+// links one of these keys carries a non-Amazon disclosure line;
+// scripts/check-affiliates.mjs enforces that.
+const PARTNERS: Record<string, string> = {
+  // KodeKloud via Awin (advertiser 35441). Added 2026-12-10.
+  kodekloud: "https://www.awin1.com/cread.php?awinmid=35441&awinaffid=3153762",
+};
+
 // Non-Amazon partner deeplinks (Awin: Thalia, Reichelt, Conrad), used only
 // for visitors from Germany, because those programmes pay for German orders.
 // Empty until a merchant approves the account. Once a key has an entry here,
@@ -240,13 +250,6 @@ export default async function handler(
 ) {
   const url = new URL(req.url ?? "", "https://woitzik.dev");
   const key = url.pathname.split("/").pop() ?? "";
-  const asin = ASINS[key];
-
-  if (!asin) {
-    res.writeHead(404, { "Content-Type": "text/plain" });
-    res.end("Unknown link");
-    return;
-  }
 
   // Server-side logging for go/ redirects to support attribution (privacy-preserving)
   const logGoRedirect = (p: Record<string, unknown>) => {
@@ -258,6 +261,34 @@ export default async function handler(
     }
   };
   const country = (req.headers["x-vercel-ip-country"] as string) ?? "";
+
+  const partner = Object.prototype.hasOwnProperty.call(PARTNERS, key)
+    ? PARTNERS[key]
+    : undefined;
+  if (partner) {
+    logGoRedirect({
+      ts: new Date().toISOString(),
+      key,
+      country,
+      domain: new URL(partner).hostname,
+      ua: req.headers["user-agent"] ?? "",
+      referer: req.headers["referer"] ?? req.headers["referrer"] ?? "",
+      path: url.pathname,
+      query: url.search,
+    });
+    res.writeHead(302, { Location: partner, "Cache-Control": "no-store" });
+    res.end();
+    return;
+  }
+
+  const asin = ASINS[key];
+
+  if (!asin) {
+    res.writeHead(404, { "Content-Type": "text/plain" });
+    res.end("Unknown link");
+    return;
+  }
+
   const { domain, tag } = MARKETPLACES[country] ?? DEFAULT_MARKETPLACE;
   const direct = country === "DE" ? DIRECT_DE[key] : undefined;
 

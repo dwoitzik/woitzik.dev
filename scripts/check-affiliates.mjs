@@ -12,7 +12,12 @@
 // Three failure modes are checked here:
 //   1. an affiliate link that is not visibly marked
 //   2. an article carrying affiliate links without the canonical disclosure
-//   3. a /go/ key with no entry in the ASIN map, i.e. a redirect to nowhere
+//   3. a /go/ key with no entry in the ASIN or PARTNERS map, i.e. a redirect
+//      to nowhere
+//
+// Keys in PARTNERS (non-Amazon programmes such as KodeKloud via Awin) need a
+// disclosure that does not claim the links are Amazon links: PARTNER_* when a
+// post links only partner keys, MIXED_* when it links Amazon keys as well.
 //
 // Published articles are fatal. Queued articles are reported as warnings only,
 // because a draft is allowed to be incomplete until the day it ships.
@@ -51,6 +56,18 @@ const MIXED_DE =
   "andere hier verlinkte Partnershops zahlen mir eine Provision. Für dich " +
   "kostet es nichts extra.</em>";
 
+// Posts whose only affiliate links point at PARTNERS keys must not claim to be
+// Amazon links, so they get a notice without the Amazon Associate sentence.
+const PARTNER_EN =
+  "<em>Disclosure: This post contains affiliate links (marked with &#42;). " +
+  "The partners linked here pay me a commission when you buy through them. " +
+  "It costs you nothing extra.</em>";
+
+const PARTNER_DE =
+  "<em>Werbung: Dieser Beitrag enthält Affiliate-Links (mit &#42; markiert). " +
+  "Die hier verlinkten Partner zahlen mir eine Provision, wenn du über sie " +
+  "kaufst. Für dich kostet es nichts extra.</em>";
+
 // AffiliateLink.astro appends &#42; itself, so a link wrapped in that
 // component is marked by construction and needs no literal asterisk.
 const COMPONENT = /<AffiliateLink\b/;
@@ -84,6 +101,26 @@ function directKeys() {
 }
 
 const direct = directKeys();
+
+// Non-Amazon partner keys (PARTNERS in the redirect handler). Values are full
+// URLs, so only the keys are collected.
+function partnerKeys() {
+  const src = readFileSync(MAP_FILE, "utf8");
+  const start = src.indexOf("const PARTNERS: Record<string, string> = {");
+  if (start < 0) throw new Error("PARTNERS map not found in " + MAP_FILE);
+  const open = src.indexOf("{", start);
+  const close = src.indexOf("\n};", open);
+  const found = new Set();
+  for (const m of src
+    .slice(open + 1, close)
+    .matchAll(/^\s*"?([a-zA-Z0-9-]+)"?:(?=\s)/gm)) {
+    found.add(m[1]);
+  }
+  return found;
+}
+
+const partners = partnerKeys();
+const knownKey = (k) => keys.has(k) || partners.has(k);
 
 const problems = [];
 const warnings = [];
@@ -134,9 +171,14 @@ function scan(dir, file, report) {
           ")",
       );
     }
-    if (!keys.has(key)) {
+    if (!knownKey(key)) {
       report(
-        file + ": /go/" + key + " has no entry in the ASIN map (" + MAP_FILE + ")",
+        file +
+          ": /go/" +
+          key +
+          " has no entry in the ASIN or PARTNERS map (" +
+          MAP_FILE +
+          ")",
       );
     }
   }
@@ -144,31 +186,59 @@ function scan(dir, file, report) {
   // Every /go/ key must be reachable through the map, including the ones that
   // only appear inside AffiliateLink components.
   for (const m of body.matchAll(/\/go\/([a-zA-Z0-9-]+)/g)) {
-    if (!keys.has(m[1])) {
+    if (!knownKey(m[1])) {
       report(
-        file + ": /go/" + m[1] + " has no entry in the ASIN map (" + MAP_FILE + ")",
+        file +
+          ": /go/" +
+          m[1] +
+          " has no entry in the ASIN or PARTNERS map (" +
+          MAP_FILE +
+          ")",
       );
     }
   }
 
-  const usesDirect = [...body.matchAll(/\/go\/([a-zA-Z0-9-]+)/g)].some((m) =>
-    direct.has(m[1]),
+  const linkedKeys = [...body.matchAll(/\/go\/([a-zA-Z0-9-]+)/g)].map(
+    (m) => m[1],
   );
+  const usesDirect = linkedKeys.some((k) => direct.has(k));
+  const usesPartner = linkedKeys.some((k) => partners.has(k));
+  const usesAmazon = linkedKeys.some((k) => keys.has(k));
   const mixed = language === "de" ? MIXED_DE : MIXED_EN;
-  if (usesDirect && !body.includes(mixed)) {
+  const partnerOnly = language === "de" ? PARTNER_DE : PARTNER_EN;
+  const needsMixed = usesDirect || (usesPartner && usesAmazon);
+  const needsPartnerOnly = usesPartner && !usesAmazon;
+  if (needsMixed && !body.includes(mixed)) {
     report(
       file +
         ": links a key with a non-Amazon partner target but lacks the mixed disclosure line",
     );
   }
-  if (!usesDirect && body.includes(mixed)) {
+  if (!needsMixed && body.includes(mixed)) {
     report(
       file +
-        ": carries the mixed disclosure but links no non-Amazon partner target",
+        ": carries the mixed disclosure but does not link both Amazon and a non-Amazon partner",
+    );
+  }
+  if (needsPartnerOnly && !body.includes(partnerOnly)) {
+    report(
+      file +
+        ": links only non-Amazon partner keys but lacks the partner disclosure line (expected: *" +
+        (language === "de"
+          ? "Werbung: Dieser Beitrag enthält Affiliate-Links"
+          : "Disclosure: This post contains affiliate links") +
+        "... The partners linked here ...*)",
+    );
+  }
+  if (!needsPartnerOnly && body.includes(partnerOnly)) {
+    report(
+      file +
+        ": carries the partner-only disclosure but also links Amazon keys",
     );
   }
   if (
-    !usesDirect &&
+    !needsMixed &&
+    !needsPartnerOnly &&
     !body.includes(language === "de" ? DISCLOSURE_DE : DISCLOSURE_EN)
   ) {
     report(
@@ -184,6 +254,16 @@ function scan(dir, file, report) {
   }
 
   return { links: rawLinks.length + componentCount, articles: 1, articlesWithLinks: 1 };
+}
+
+// The handler checks PARTNERS first, so a key in both maps would silently
+// stop going to Amazon.
+for (const k of partners) {
+  if (keys.has(k)) {
+    problems.push(
+      "/go/" + k + " is in both the ASIN and the PARTNERS map (" + MAP_FILE + ")",
+    );
+  }
 }
 
 let pubArticles = 0;
@@ -210,6 +290,7 @@ console.log("  affiliate links:           " + pubLinks);
 console.log("queued articles:             " + queuedArticles);
 console.log("  with affiliate links:      " + queuedWithLinks);
 console.log("ASIN map entries:            " + keys.size);
+console.log("partner map entries:         " + partners.size);
 console.log("");
 
 if (warnings.length) {

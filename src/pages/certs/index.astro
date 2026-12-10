@@ -6,6 +6,7 @@ import PageHeader from "@components/PageHeader.astro";
 import { dateRange } from "@lib/utils";
 import { CERTS } from "@consts";
 import { Image } from "astro:assets";
+import AffiliateLink from "@components/AffiliateLink.astro";
 
 const collection = (await getCollection("certs"))
   .filter((item) => !item.data.draft)
@@ -84,6 +85,17 @@ const jsonLd = {
         ))
       }
     </ul>
+    <p
+      class="animate mt-8 max-w-2xl text-sm leading-relaxed text-zinc-600 dark:text-zinc-400"
+    >
+      I prepared for AZ-900 and AZ-104, and learned the Kubernetes basics, with
+      <AffiliateLink href="/go/kodekloud">KodeKloud's labs</AffiliateLink>.
+      Right now I am working toward LFCS, then CKA, then AZ-400 in 2027.
+      <span class="text-zinc-500">
+        &#42; Affiliate link: KodeKloud pays me a commission through the Awin
+        network if you buy through it. It costs you nothing extra.
+      </span>
+    </p>
   </Container>
 </PageLayout>
 

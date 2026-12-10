@@ -8,6 +8,8 @@ tags: ["Kubernetes", "Docker", "DevOps", "Homelab"]
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
+<em>Disclosure: This post contains affiliate links (marked with &#42;). The partners linked here pay me a commission when you buy through them. It costs you nothing extra.</em>
+
 Choosing between k3s, Docker Swarm, and Nomad stopped being a features question some time ago. It is now a question of **project trajectory**, and the three projects are heading in different directions. k3s tracks upstream Kubernetes within weeks and keeps several minor lines patched at once. Docker Swarm still works, but its vendor has redirected development toward Kubernetes, and Docker Engine v29 broke parts of it badly. Nomad is the technically lightest option and the only one of the three that is not open source.
 
 ## TL;DR: The Picks
@@ -96,6 +98,8 @@ Against that: BUSL rather than an OSI license, a support matrix reshuffled by th
 ## Which One Should You Run?
 
 **Run k3s** if your workloads are containers and you want the Kubernetes ecosystem: Helm, ArgoCD, Prometheus operators, the CNCF ecosystem at large. This is the default in 2026 and the choice I would make for anything new.
+
+If Kubernetes itself is still new to you, learn the basics before you compare distributions. I learned them with [KodeKloud's labs\*](/go/kodekloud), the same platform I used to prepare for AZ-900 and AZ-104.
 
 **Stay on Docker Swarm** only if you already run it in production and the migration cost is real. Treat it as a managed liability: pin versions, avoid the v29 trap, and plan the exit. Do not adopt it new in 2026.
 
