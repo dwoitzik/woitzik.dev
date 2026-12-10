@@ -281,7 +281,9 @@ export default async function handler(
     return;
   }
 
-  const asin = ASINS[key];
+  const asin = Object.prototype.hasOwnProperty.call(ASINS, key)
+    ? ASINS[key]
+    : undefined;
 
   if (!asin) {
     res.writeHead(404, { "Content-Type": "text/plain" });
