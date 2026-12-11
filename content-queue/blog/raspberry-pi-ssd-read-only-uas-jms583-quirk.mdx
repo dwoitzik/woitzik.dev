@@ -18,7 +18,7 @@ One of my Raspberry Pis has a USB SSD that holds the second copy of my photo lib
 
 The Pi is `rpi-srv-02`, a Raspberry Pi 4B. At the time of the incident its main job was backup DNS: it runs AdGuard and Unbound in a VRRP pair with `rpi-srv-01`, which normally holds the virtual IP. Since 2026-12-05 it also runs Home Assistant. The setup and hardening of both Pis is in [Hardening Unattended Raspberry Pi Edge Nodes](/blog/raspberry-pi-edge-hardening-watchdog-fail2ban-nftables/).
 
-The SD card is not trusted with anything write-heavy, so a USB-SATA adapter with an SSD hangs off the Pi, mounted at `/mnt/ssd`. Over time it picked up the jobs I wanted off the main Proxmox host:
+The SD card is not trusted with anything write-heavy, so a USB-SATA adapter with a 120 GB SSD hangs off the Pi, mounted at `/mnt/ssd`. The adapter reports itself with the USB ID `152d:0583`, which the USB ID database lists as the JMicron JMS583. Over time it picked up the jobs I wanted off the main Proxmox host:
 
 - **The Immich mirror.** The photo library lives on a single USB stick on the Proxmox host. A nightly timer there snapshots it to `/mnt/ssd/immich-library/`, and that is the library's only other copy.
 - **Litestream replicas.** The Litestream sidecars next to Vaultwarden and Headscale in k3s ship their SQLite changes to `/mnt/ssd/litestream-replicas/{headscale,vaultwarden}`. The replica survives the loss of the Proxmox host and restores with `litestream restore`, with a recovery point under a minute old.
@@ -124,7 +124,34 @@ Ten minutes is long enough to ignore a brief remount during maintenance and shor
 
 The SSD also holds the PostgreSQL warm standby for Authelia, under `/mnt/ssd/postgres-authelia-standby`, and its ADR references this incident. The systemd unit has `RequiresMountsFor=/mnt/ssd` and the role refuses to run without the mount, so if the bridge drops off again the standby stops instead of quietly writing to the SD card. It then surfaces as `HostFilesystemReadOnly`, or after 30 minutes at the latest as the standby's own streaming alert.
 
-What I did not record is the post-reboot check itself: there is no saved `lsusb -t` output showing the bridge bound to `usb-storage` instead of `uas`, and no write-up of the fsck result. The only recorded signal is the one above: when the alert PR went up, `node_filesystem_readonly` was `0` on every host, `/mnt/ssd` included. If you follow this post, save that output when you do it. I should have.
+What I did not record on the day is the post-reboot check itself: there is no saved `lsusb -t` output from 2026-11-19 and no write-up of the fsck result. The only signal recorded then is the one above: when the alert PR went up, `node_filesystem_readonly` was `0` on every host, `/mnt/ssd` included.
+
+I ran the check later, on 2026-12-11, against the boot that has been up since 2026-12-04:
+
+```text
+$ cat /sys/module/usb_storage/parameters/quirks
+152d:0583:u
+$ sudo dmesg | grep -i uas
+[    1.129066] usbcore: registered new interface driver uas
+[    3.330874] usb 2-2: UAS is ignored for this device, using usb-storage instead
+[    3.337653] usb 2-2: UAS is ignored for this device, using usb-storage instead
+$ lsusb -t
+/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/1p, 480M
+    |__ Port 001: Dev 002, If 0, Class=Hub, Driver=hub/4p, 480M
+        |__ Port 004: Dev 003, If 0, Class=Vendor Specific Class, Driver=cp210x, 12M
+/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=xhci_hcd/4p, 5000M
+    |__ Port 002: Dev 002, If 0, Class=Mass Storage, Driver=usb-storage, 5000M
+```
+
+The kernel loads `uas`, sees the quirk and binds the adapter to `usb-storage`. Prometheus also confirms the length of the outage: the series went to `1` at 04:16:45 UTC (05:16 local time) and back to `0` at 19:51 UTC, after the second reboot with the quirk in place, so it was closer to fifteen and a half hours. If you follow this post, save the check output on the day you do it. I should have.
+
+## Two Weeks Later: Root on the SSD, and a Drop This Alert Missed
+
+On 2026-11-27 `rpi-srv-02` moved its root filesystem onto the same SSD. The disk now has three partitions: data at `/mnt/ssd`, a boot partition and a 16 GB root. The EEPROM boot order is `0xf14`: USB first, then the SD card, then retry. The SD card stays in the slot, untouched since the cutover, as the fallback, and an alert (`RpiSrv02BootedFromSdCard`) fires if the Pi has been running from it for 15 minutes. The cutover was tested with `tryboot`, a one-shot boot that falls back to the SD card on any failure.
+
+That made the USB link more important. On 2026-12-04 the SSD reset when I plugged the Thread radio stick for Home Assistant into the same Pi. This time the root filesystem was gone. Ping, node_exporter and DNS kept answering from processes that were already running, but sshd reset every connection. `HostFilesystemReadOnly` did not fire: `node_filesystem_readonly` stayed `0` for `/` and `/mnt/ssd` all day. A backtest against the existing disk alerts showed none of them would have fired.
+
+The answer was a check that needs a new process on the host: a blackbox probe connects to port 22 on the server-VLAN hosts and expects the `SSH-2.0-` banner. If the banner stops for 10 minutes, `HostSSHUnresponsive` pages. Processes that already run keep going without the disk; sshd's new child process for the connection does not. The k3s nodes that run the probe are also on fail2ban's ignore list on both Pis, so the probe cannot get them banned.
 
 ## What to Check in Your Own Setup
 
@@ -133,6 +160,7 @@ What I did not record is the post-reboot check itself: there is no saved `lsusb 
 - **Use `usb-storage.quirks=VID:PID:u` on the kernel command line** for a bridge that fails under UAS, then confirm with `cat /proc/cmdline` and `lsusb -t` after the reboot that the device's driver is `usb-storage`, not `uas`.
 - **Manage `cmdline.txt` with an idempotent replace**, not by appending. It is one line, and a second copy of a parameter is easy to create and hard to spot.
 - **Alert on `node_filesystem_readonly`.** If you run node_exporter, you already have the metric. A read-only disk is not full and not old yet, so freshness and capacity alerts will not catch it for hours.
+- **Probe something that needs the disk.** A host whose root disk is gone can still answer ping and serve metrics from memory. An SSH banner check needs a new process and fails when the disk is gone.
 - **Ask what each backup alert actually measures.** Mine covered "too old after 36 hours" and "over 90 percent full". Neither covered "cannot write at all".
 
 The rest of my monitoring stack is described in [kube-prometheus-stack and Loki on k3s with Grafana SSO](/blog/kube-prometheus-loki-grafana-k3s/). This rule now sits in its silent-failure group, next to the backup checks that missed this one.
