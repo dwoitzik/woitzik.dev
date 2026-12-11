@@ -3,7 +3,7 @@ title: "Zero NetworkPolicies on Vault: How I Found the Biggest Gap in My Cluster
 seoTitle: "Zero NetworkPolicies on Vault and the ArgoCD Bug That Hid It"
 description: "Vault is the trust root for every ExternalSecret, and its namespace had zero NetworkPolicies. The fix also exposed ArgoCD drift that ignores merged changes."
 date: "2026-07-19"
-updated: "2026-11-25"
+updated: "2026-12-11"
 tags: ["Kubernetes", "Security", "GitOps", "Vault"]
 ---
 
@@ -38,9 +38,13 @@ Before writing any policy, I mapped who actually talks to Vault. The result was 
 
 No other pod in the cluster calls Vault directly. ESO resolves centrally and writes plain Kubernetes Secrets into each app's namespace. So the policy only needs to allow cross-namespace access from `external-secrets`, not from every app namespace.
 
+**Correction (December 2026):** the "no Ingress route" line was wrong. `kubernetes/system/other-ingressroute.yml` already had an IngressRoute for the Vault UI, `secrets.woitzik.dev` to `vault:8200`, behind Authelia. Traefik runs in `kube-system`, which was not on the list, so its connection to port 8200 was refused and the UI never loaded past the Authelia login. The fix ([#1533](https://github.com/dwoitzik/homelab-infrastructure/pull/1533), 2026-12-10) is a fourth policy, shown below. When you map callers, read the Ingress and IngressRoute objects that point at the Service too: a route is a caller.
+
 ## The Policies
 
-Three policies, all in the `vault` namespace: deny all ingress by default, then allow the two callers the traffic map found.
+Four policies, all in the `vault` namespace: deny all ingress by default, then allow the callers. The first three went in on 2026-07-09 for the two callers the traffic map found; the fourth (`allow-from-traefik`) came in December for the caller it missed.
+
+On k3s you don't need Calico or Cilium for this: k3s ships an embedded network policy controller built from kube-router's netpol library, and it runs unless the server starts with `--disable-network-policy`. Two rules from the Kubernetes docs shape everything below. A pod is open until some policy selects it for a direction, and from then on only what some policy allows gets through; policies only ever add. And a connection between two pods needs both ends: egress allowed on the sender and ingress allowed on the receiver.
 
 ```yaml
 # kubernetes/system/vault/network-policies.yml (comments trimmed)
@@ -86,9 +90,39 @@ spec:
       ports:
         - port: 8200
           protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-from-traefik
+  namespace: vault
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vault
+      component: server
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 8200
+          protocol: TCP
 ```
 
-`external-secrets` is the only cross-namespace caller. Individual app pods never touch Vault because ESO handles it centrally, so the policy is narrow because the traffic map says so, not because I guessed.
+`external-secrets` is the only cross-namespace caller that reads secrets. Individual app pods never touch Vault because ESO handles it centrally, so the policy is narrow because the traffic map says so, not because I guessed.
+
+Three details in these manifests are easy to get wrong:
+
+- **Namespaces are selected by the `kubernetes.io/metadata.name` label.** The control plane sets it on every namespace and it can't be changed, so there is nothing to label by hand.
+- **`namespaceSelector` and `podSelector` in the same `from` entry mean both.** `allow-from-traefik` admits only Traefik's pods, and only from `kube-system`. Put a `-` in front of `podSelector` and it becomes a second entry: then either one is enough, and every pod in `kube-system` gets in.
+- **Ports are pod ports, not Service ports.** Here both are 8200. Where they differ, the policy needs the container port: the CloudNativePG webhook Service listens on 443, and its policy allows 9443.
 
 ## Live-Tested Before Committing
 
@@ -103,15 +137,131 @@ kubectl get secret renovate-token -n apps
 # → recreated within 5s - proves ESO→Vault traffic works
 
 # 3. Verify a pod OUTSIDE the allowed namespaces is blocked
-#    (the original check ran from the homepage pod in apps; any pod there works)
+#    (the July check ran from the homepage pod in apps, which had no
+#    egress policy yet)
 kubectl run test-pod --rm -it --image=busybox -n apps -- \
   wget -q -O- --timeout=3 http://vault.vault.svc:8200/v1/sys/health
-# → timeout - proves the policy actually restricts
+# → blocked - proves the policy actually restricts
 
 # 4. Restore selfHeal
 ```
 
 Both directions check out: legitimate traffic flows, everything else is blocked.
+
+Two things about step 3 that I'd only learn later:
+
+- **On k3s, blocked usually means "Connection refused", not a timeout.** The embedded controller ends every pod's firewall chain with `-j REJECT --reject-with icmp-port-unreachable`. On one node in December I counted 49 of those REJECT rules and not a single DROP. So when an app suddenly logs "connection refused" against something that is clearly up, check the NetworkPolicies first.
+- **The test pod's own egress has to be open.** Since August, `apps` has its own default-deny egress (below), so the same test from `apps` today would fail at the sender and prove nothing about Vault's ingress. Run the negative test from a namespace without egress rules toward Vault.
+
+## Closing Egress Too
+
+The policies above decide who can reach Vault. They say nothing about where Vault itself can connect. On 2026-08-22 the `vault` namespace got the egress half ([#524](https://github.com/dwoitzik/homelab-infrastructure/pull/524)), in `kubernetes/system/monitoring/network-policies-egress.yml`:
+
+```yaml
+# kubernetes/system/monitoring/network-policies-egress.yml (vault part)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-egress
+  namespace: vault
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-dns
+  namespace: vault
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-intra-namespace
+  namespace: vault
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: vault
+---
+# vault-unseal reads/writes its unseal-key material via a k8s Secret --
+# needs the API server, which has no pod behind its Service.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-apiserver
+  namespace: vault
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.20.11/32
+      ports:
+        - protocol: TCP
+          port: 6443
+```
+
+- **DNS first.** A default-deny egress policy blocks DNS as well, so the first allow is port 53, UDP and TCP, to `kube-system` where CoreDNS runs. The [cert-manager post](/blog/cert-manager-wildcard-k3s-cloudflare) has the variant for pods that query public resolvers directly.
+- **The API server is not a pod.** On k3s the `kubernetes` Service has no pod behind it; its endpoint is the control-plane node itself (`10.0.20.11:6443` here, one server node). A `namespaceSelector` can't match that, so the rule is an `ipBlock` with exactly that address and port.
+- **Both ends.** `external-secrets` has its own default-deny egress too, with `allow-egress-vault` (namespace `vault`, TCP 8200) as its way out. Without it, the ingress rule on the Vault side would never see a packet.
+
+With both halves, the `vault` namespace has eight policies: four for ingress, four for egress.
+
+### Where egress went wrong elsewhere
+
+The `apps` namespace got default-deny egress on 2026-08-23, with one broad rule for everything else: TCP 443 and 80 to `0.0.0.0/0` except `10.0.0.0/8`. Three lessons from `kubernetes/apps/network-policies-egress.yml`:
+
+1. **cloudflared doesn't tunnel over 443.** It connects to Cloudflare's edge on port 7844 (TCP for `http2`, which this deployment forces, UDP for QUIC). Nothing allowed that, so every edge connection was refused and the pod crash-looped: 295 restarts in four days, with every public hostname behind the tunnel down ([#572](https://github.com/dwoitzik/homelab-infrastructure/pull/572)). The fix is a rule for `app: cloudflared` on TCP and UDP 7844. A day later a second part followed ([#590](https://github.com/dwoitzik/homelab-infrastructure/pull/590)): the `except 10.0.0.0/8` also excludes the cluster's own addresses, so cloudflared couldn't reach Traefik either. The rule now also allows Traefik's pods in `kube-system` on their container ports 8443 and 8000.
+2. **One broad rule doesn't fit a whole namespace.** The same gap hit MySpeed (test servers on ports like 8080), Homepage (polls hosts all over the LAN), the Tailscale subnet router and, in October, Open WebUI: its Ollama backend runs in an LXC at `10.0.20.251`, and the pod got "Connection refused" on port 11434 immediately, so the model list stayed empty ([#840](https://github.com/dwoitzik/homelab-infrastructure/pull/840)). That rule is scoped to one host and one port:
+
+```yaml
+# kubernetes/apps/network-policies-egress.yml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-open-webui-ollama
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: open-webui
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.20.251/32
+      ports:
+        - protocol: TCP
+          port: 11434
+```
+
+3. **Lists miss things.** The first egress rule for Authelia opened Postgres (5432) and forgot its Redis session store (6379) until Authelia's log showed "connection refused".
+
+By December all 22 namespaces in the cluster have default-deny ingress, 12 of them default-deny egress as well, 151 NetworkPolicies in total. Fourteen namespaces got their ingress default-deny on one evening in November, one PR each, `kube-system` included. Two of those rules have no `from` at all: the API server calls the CloudNativePG webhook (9443) and metrics-server (10250) from the node network, so there is no pod or namespace to select, and the rule names only the port.
 
 ## The Second Problem: ArgoCD Tracking Gap
 
@@ -210,13 +360,15 @@ done
 
 ## Lessons
 
-**1. Network policies should be based on real traffic patterns, not assumptions.** I didn't guess which pods talk to Vault; I mapped the callers first. The result was narrower than expected: only `external-secrets` needs cross-namespace access.
+**1. Network policies should be based on real traffic patterns, not assumptions.** I didn't guess which pods talk to Vault; I mapped the callers first. The result was narrower than expected: only `external-secrets` needs cross-namespace access to read secrets. The map still missed one caller, Traefik serving the Vault UI, because I didn't read the routes. Include every Ingress and IngressRoute that points at the namespace.
 
-**2. Test policies live before committing.** Delete a Secret, confirm ESO recreates it. Run a test pod, confirm it's blocked. This catches both over-permissive and over-restrictive policies.
+**2. Test policies live before committing.** Delete a Secret, confirm ESO recreates it. Run a test pod whose own egress is open, confirm it's blocked. This catches both over-permissive and over-restrictive policies. On k3s, expect "Connection refused" for a blocked connection, not a timeout.
 
-**3. ArgoCD ApplicationSets have blind spots.** Directory generators don't watch loose files. If you have files directly under the watched path (not in subdirectories), they're orphaned. Either move them into subdirectories or create a tracking Application.
+**3. Close egress too, and start with DNS.** DNS to `kube-system`, the API server by node IP and port 6443, and one narrow rule per outside host a workload really calls. A broad "443 to the internet" rule with a private-range `except` broke cloudflared, Open WebUI and three other apps here.
 
-**4. Orphaned files drift silently.** The git edit happens, gets merged, and everyone assumes ArgoCD picked it up. It didn't. The only way to catch this is to audit which files are actually watched.
+**4. ArgoCD ApplicationSets have blind spots.** Directory generators don't watch loose files. If you have files directly under the watched path (not in subdirectories), they're orphaned. Either move them into subdirectories or create a tracking Application.
+
+**5. Orphaned files drift silently.** The git edit happens, gets merged, and everyone assumes ArgoCD picked it up. It didn't. The only way to catch this is to audit which files are actually watched.
 
 **Further reading:** For understanding the full blast radius of a Vault compromise, [Zero Trust Networks by Evan Gilman and Doug Barth&#42;](/go/zero-trust-networks-book) covers the network segmentation principles behind "never trust, always verify." The ArgoCD tracking gap is a common GitOps blind spot, and [GitOps and Kubernetes by Billy Yuen et al.\*](/go/gitops-kubernetes-book) covers ArgoCD's reconciliation model and the drift problems that come with it.
 

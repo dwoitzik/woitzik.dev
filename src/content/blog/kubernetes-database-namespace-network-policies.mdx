@@ -3,7 +3,7 @@ title: "Zero NetworkPolicies on the Database Namespace: The Gap That Let Any Pod
 seoTitle: "Kubernetes NetworkPolicies for a Database Namespace"
 description: "The database namespace with Authelia's Postgres had no NetworkPolicies, so any pod could reach it. The audit, the fix, and the namespace I left unrestricted."
 date: "2026-07-13"
-updated: "2026-11-04"
+updated: "2026-12-11"
 tags: ["Kubernetes", "Homelab", "Security"]
 ---
 
@@ -121,6 +121,10 @@ spec:
 
 Five policies: a default deny plus one allow rule for each verified traffic source.
 
+Two notes on reading them. `kubernetes.io/metadata.name` is a label the control plane sets on every namespace, so there is nothing to label by hand. And the ports are the pod's container ports, not Service ports; for Postgres both are 5432, but the distinction matters elsewhere (the CloudNativePG webhook Service listens on 443, its pods on 9443).
+
+**Update (December 2026):** four more CloudNativePG clusters (n8n, Synapse, Firefly III, Scanopy) live in `database` now; their apps run in `apps` and use the same `allow-from-apps` rule on 5432. A sixth policy, `allow-from-rpi02-replication`, lets the warm standby on rpi-srv-02 (`10.0.20.3`, outside the cluster) stream from `postgres-authelia` on 5432 (ADR-030). It uses an `ipBlock`, because there is no pod to select. The namespace also has default-deny egress, with DNS to `kube-system`, the API server at `10.0.20.11:6443` and Garage's S3 port 3900 in `apps` for WAL archiving and base backups as the ways out, plus one rule that lets the `pg-dump` pod reach the instances on 5432. The first egress rule on the Authelia side, in `apps`, opened 5432 and forgot Redis on 6379; Authelia's log ("Unable to save updated user session ... connection refused") caught it.
+
 ## What I Deliberately Left Alone
 
 The `cnpg-system` namespace, where the operator itself runs, does not get a default-deny in this pass. That was a conscious decision.
@@ -131,6 +135,30 @@ On top of that, the operator already had a flaky restart history: 299 restarts o
 
 I flagged the restarts as a separate reliability issue to investigate on their own instead of guessing at a policy around them.
 
+**Update (December 2026):** `cnpg-system` has had default-deny ingress since 2026-11-15 ([#1140](https://github.com/dwoitzik/homelab-infrastructure/pull/1140)). The webhook problem has a plain answer: the rule for the webhook has no `from` at all, only the port.
+
+```yaml
+# kubernetes/system/monitoring/netpol-ingress-cnpg-system.yml (excerpt)
+# Admission webhook, called by the apiserver from the node network. No
+# `from`: the source address differs per node, and the port only serves the
+# apiserver's TLS webhook calls.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-webhook-from-apiserver
+  namespace: cnpg-system
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: 9443
+```
+
+Port 9443 is the operator's `webhook-server` container port behind `cnpg-webhook-service:443`. Prometheus gets 8080 from `monitoring`, and the operator reaches its Barman Cloud plugin on 9090. `kube-system` uses the same port-only pattern for metrics-server (10250), which the API server also calls from the node network.
+
 ## The Pattern
 
 The audit followed the same methodology as the Vault fix:
@@ -139,7 +167,7 @@ The audit followed the same methodology as the Vault fix:
 2. `kubectl get pods -n <namespace>`: identify what's running
 3. Check each pod's declared ports and cross-reference them with the consumer's config
 4. Write policies that match real traffic, not assumed traffic
-5. Apply, then test every consumer from its own namespace
+5. Apply, then test every consumer from its own namespace. On k3s, a connection the policies block usually fails with "Connection refused" rather than a timeout: the embedded controller (kube-router) ends each pod's firewall chain with an iptables REJECT
 
 Never write a NetworkPolicy based on what you think the traffic pattern is. Check the actual config files, check the live pod's ports, and verify the source pod exists in the source namespace before committing.
 
