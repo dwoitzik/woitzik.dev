@@ -23,6 +23,10 @@ echo powersave | tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor > /de
 echo balance_power | tee /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference > /dev/null
 ```
 
+The role I first wrote in June asked for `schedutil` plus `EPP=balance_power`, and in August I found that the EPP half had never applied once. Two bugs sat on top of each other. First, the host never left passive mode: the role's GRUB drop-in added `amd_pstate=active` to `GRUB_CMDLINE_LINUX`, but an old manual `amd_pstate=passive` in `GRUB_CMDLINE_LINUX_DEFAULT` lands later on the kernel command line and wins. In passive mode the `energy_performance_preference` file doesn't exist, and the systemd unit's `ExecStartPost` wrote to it with `|| true`, so the service reported success the whole time. Second, after the reboot into active mode, `cpupower frequency-set -g schedutil` failed with exit code 237 because `schedutil` isn't offered there, and systemd doesn't run `ExecStartPost` when `ExecStart` fails. EPP stayed at the driver default, `balance_performance`. Switching the governor to `powersave` fixed it.
+
+What it didn't do is save power. Before the change, in passive mode with `schedutil`, I had read 10.15 W of CPU package power (RAPL, a 10-second window, not a controlled idle baseline). After the fix, at a matched load average of about 2, three samples read 15.12, 15.16 and 16.23 W, and even `EPP=power` stayed in the same range. On this chip and this bursty workload, active mode with `balance_power` shows no measurable power win; passive mode measured better. I kept the fix because a setting that silently never applies is a bug either way, and going back to passive needs a reboot I haven't done yet. To check your own host, read `/sys/devices/system/cpu/amd_pstate/status` and `energy_performance_preference` directly instead of trusting the service status.
+
 ## The `vzdump` Global Throttle
 
 Backup I/O on a single shared NVMe competes directly with every live workload during the backup window unless something tells it not to. `vzdump`'s config supports a bandwidth cap (`bwlimit`, in KiB/s, so `51200` is 50 MiB/s) and an I/O priority (`ionice`, where `7` is the lowest best-effort priority). Together they make backups yield to everything else on the disk instead of racing it at full speed:
@@ -33,7 +37,9 @@ bwlimit: 51200
 ionice: 7
 ```
 
-One caveat from the Proxmox docs: `ionice` only takes effect with the BFQ I/O scheduler, and for snapshot-mode VM backups it only affects the compressor. NVMe devices default to the `none` scheduler, so on this disk the bandwidth cap does the real work unless BFQ is enabled.
+One caveat from the Proxmox docs: `ionice` only takes effect with the BFQ I/O scheduler, and for snapshot-mode VM backups it only affects the compressor. NVMe devices default to the `none` scheduler, so on this disk the bandwidth cap does the real work unless BFQ is enabled. `7` is also `vzdump`'s default, so on my NVMe the `ionice` line changes nothing at all. Check yours with `cat /sys/block/<disk>/queue/scheduler`; the active scheduler is the one in brackets.
+
+I first set both lines by hand during a disk incident and only noticed three days later that they had never made it into Ansible. The first version of the Ansible task wasn't idempotent either: its cleanup step looked for loose `bwlimit:` and `ionice:` lines and kept matching the lines inside its own managed block, so every run reported a change. It now only runs before the managed block exists.
 
 ## An LVM Autoextend Threshold That Could Never Succeed
 
@@ -41,19 +47,28 @@ My single physical volume has zero free space at the volume-group level, so ther
 
 ## A Backup Health Check That Doesn't Trust `vzdump`'s Own Exit Code
 
-`vzdump` reporting success tells you the command ran without error. It doesn't tell you the archive it wrote is a complete backup rather than a near-empty stub. I have seen a job exit `0` after writing almost nothing useful. I added a hook script, registered as `vzdump`'s job-end script, that checks each backup's datastore manifest size and age per VM ID, independent of the exit status:
+`vzdump` reporting success tells you the command ran without error. It doesn't tell you the archive it wrote is a complete backup rather than a near-empty stub. I have seen a job exit `0` after writing almost nothing useful. I added a hook script, registered as `vzdump`'s job-end script, that reads what actually landed in the backup datastore and checks the newest backup of every guest for size and age, independent of the exit status:
 
 ```bash
-# job-end hook, simplified
-manifest_size=$(stat -c %s "$backup_manifest")
-if [ "$manifest_size" -lt "$MIN_EXPECTED_SIZE" ]; then
-  notify "Backup for VMID $VMID reported success but wrote a near-empty archive"
-fi
+# job-end hook, simplified: newest backup per guest from the datastore listing
+[ "$1" = "job-end" ] || exit 0
+for VMID in $(qm list | awk 'NR>1{print $1}'; pct list | awk 'NR>1{print $1}'); do
+  # SIZE and TS: newest entry for this VMID in `pvesm list local-pbs`
+  if [ $((NOW - TS)) -gt $((26 * 3600)) ]; then
+    FAILURES+="VMID $VMID: latest backup older than 26h\n"
+  elif [ "$SIZE" -lt $((100 * 1024 * 1024)) ]; then
+    FAILURES+="VMID $VMID: latest backup under 100 MiB, likely broken\n"
+  fi
+done
 ```
+
+The check needed fixes of its own. My dashboard had queried a backup health metric from day one that nothing produced, and an `or vector(1)` fallback in the panel turned the missing metric into a steady green; the hook now writes `pve_pbs_backup_healthy` plus a timestamp, so a hook that stopped running no longer looks healthy. The same pass found the hook registered twice in `/etc/vzdump.conf`. And the first version built its guest list from backup history, so three deleted guests showed up as more than 1,000 hours stale while a live guest with no backup at all was skipped. The list now comes from `qm list` and `pct list`, as above.
 
 ## Watchdog Alerts That Stop Repeating Themselves
 
 A flat rate-limited watchdog re-alerts on every check cycle for a single ongoing condition, which trains you to ignore it. I switched to escalating backoff: the first alert goes out at once, and each repeat for the same condition waits twice as long as the last, 60, 120, 240, then at most 480 minutes. The moment the condition clears, the state is dropped, so the next occurrence alerts immediately again. (The first version started at 15 minutes; routine bulk Ansible and kubectl sessions still produced too many repeats, so the steps got longer.) A new problem still alerts promptly; a known, unresolved one stops spamming without going silent.
+
+Load alerts at 32 to 34 with nothing unusual running still annoyed me enough that I once removed the line that sends the notification. That line also carried the thin-pool and CPU-temperature alerts, which went quiet with it. Two days later the send line was back and the load bar moved to 50: on this single DRAM-less NVMe, a load of 30 to 40 is mostly processes waiting on I/O, not a busy CPU. Before muting an alert, check what else goes out through the same line.
 
 ## World-Readable Power Counters
 
@@ -64,15 +79,17 @@ The kernel's RAPL power-capping interface (`/sys/class/powercap/intel-rapl:0/ene
 SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/chmod -R a+r /sys%p"
 ```
 
-This is a real security trade-off, and the root-only default exists for a reason. The kernel locked these counters down in 2020 after the PLATYPUS research (CVE-2020-8694) showed unprivileged energy readings can leak data through a power side channel. On a single-admin Proxmox host with no untrusted local users, and guests that can't see the host's sysfs, I accept that. On a shared machine I wouldn't; run the exporter as root or with a dedicated group instead.
+This is a real security trade-off, and the root-only default exists for a reason. The kernel locked these counters down in 2020 after the PLATYPUS research showed unprivileged energy readings can leak data through a power side channel (CVE-2020-8694 for Intel, CVE-2020-12912 for AMD's RAPL interface). My first write-up of this rule said guests can't see the host's sysfs. That was wrong: inside an LXC container on this host, even as the user `nobody`, `cat /sys/class/powercap/intel-rapl:0/energy_uj` returns the host's counter. Using it needs code running in a guest and a lot of samples, but it is a real exposure for the internet-facing containers. The narrower fix is to make the counters readable for the `node_exporter` group only (`chgrp` plus `g+r` in the udev rule instead of `a+r`), which LXC guests don't map to; on my host that change is still open. On a shared machine, don't use `a+r` at all.
 
 ## `vm.swappiness`: Reduced, Not Disabled
 
 This host showed sustained swap I/O under memory pressure, and every swapped page is a write to the same NVMe every decision above is trying to spare. I reduced `vm.swappiness` to 5, not to zero. The host has real memory-pressure problems under load ([the same pressure the overcommit guard exists to catch before it becomes an ARC deadlock](/blog/overcommit-guard-python-host-freeze/)), and going further trades "less swap I/O" for "more OOM-kill risk." That is a bad trade when memory pressure is a known constraint rather than a hypothetical one.
 
+For months the value didn't hold. The role writes `/etc/sysctl.d/99-pve-power-swappiness.conf`, but an older hand-made `/etc/sysctl.d/99-swappiness.conf` set `vm.swappiness = 10`. systemd-sysctl applies files in lexicographic order and the last one wins, and `99-swappiness` sorts after `99-pve-power-swappiness`, so every boot put the value back to 10. I found it in December, after the host had written about 7 GB to swap in the 20 hours after a reboot. The role now deletes the old file. Check yours after a reboot with `sysctl vm.swappiness`, and if the value is wrong, look for the file that sorts last in `/etc/sysctl.d/` and `/usr/lib/sysctl.d/`.
+
 ## None of This Was One Plan
 
-Every one of these landed incident by incident over about a week, not as a designed tuning pass. The common thread is real (one host, one disk, no headroom to hide mistakes in), but I'd rather say plainly that the timing wasn't planned than present seven separate fixes as one deliberate architecture. The LVM and `vzdump` tuning are mitigations for a hardware constraint. The actual fix would be a second fast disk or a second host, and I have neither.
+The first versions of all seven landed incident by incident over about a week in August, not as a designed tuning pass, and several of them needed a second fix weeks or months later. The common thread is real (one host, one disk, no headroom to hide mistakes in), but I'd rather say plainly that the timing wasn't planned than present seven separate fixes as one deliberate architecture. The LVM and `vzdump` tuning are mitigations for a hardware constraint. The actual fix would be a second fast disk or a second host, and I have neither.
 
 ---
 
