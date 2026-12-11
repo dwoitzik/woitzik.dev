@@ -3,7 +3,7 @@ title: "Hardening Unattended Raspberry Pi Edge Nodes: Watchdog, fail2ban, nftabl
 seoTitle: "Raspberry Pi Edge Hardening: Watchdog, fail2ban, nftables"
 description: "Two unattended Raspberry Pis run DNS for a whole network. Hardware watchdog, fail2ban, Docker-safe nftables, log caps and alerts independent of k3s."
 date: "2026-06-22"
-updated: "2026-11-04"
+updated: "2026-12-11"
 tags: ["Homelab", "Security", "Networking"]
 ---
 
@@ -44,6 +44,16 @@ RebootWatchdogSec=10min
 
 The `config.txt` change only applies at boot, so this needs a reboot. I gated that reboot behind an explicit flag (`rpi_optimize_reboot`, default `false`) rather than auto-rebooting a DNS server as a side effect of an Ansible run.
 
+**Update (2026-12-11): check what systemd actually uses.** On both Pis, now on Debian 13, the two lines in `system.conf` are still there, but they are not what runs:
+
+```bash
+$ systemctl show -p RuntimeWatchdogUSec -p RebootWatchdogUSec
+RuntimeWatchdogUSec=1min
+RebootWatchdogUSec=2min
+```
+
+Raspberry Pi OS ships its own drop-in, `/usr/lib/systemd/system.conf.d/40-rpi-enable-watchdog.conf` from the `raspberrypi-sys-mods` package, with `RuntimeWatchdogSec=1m` and `RebootWatchdogSec=2m`. systemd reads `system.conf` first and the `*.conf.d/` drop-ins after it, and the drop-ins win. `systemd-analyze cat-config systemd/system.conf` shows both files in that order, and `wdctl` reports a 60-second timeout. The watchdog is armed, just with one minute instead of fifteen seconds. If you want your own values, put them in a drop-in that sorts after the vendor file, for example `/etc/systemd/system.conf.d/50-watchdog.conf`, run `systemctl daemon-reexec` and check `systemctl show` again. My Ansible role still writes `system.conf`; that change is on its list.
+
 ## fail2ban: The One Exposed Surface
 
 These Pis are reachable from the entire server VLAN, and the Keepalived VIP gives them a single, stable address that's an obvious target for anything scanning the network. The only network-facing attack surface that matters here is SSH.
@@ -52,6 +62,9 @@ These Pis are reachable from the entire server VLAN, and the Keepalived VIP give
 # /etc/fail2ban/jail.d/sshd.local
 [sshd]
 enabled = true
+# The k3s nodes run the ssh-banner probe and depend on these Pis for DNS
+# and the Authelia replica; a ban would cut both.
+ignoreip = 127.0.0.1/8 ::1 10.0.20.11 10.0.20.12 10.0.20.13
 port = ssh
 filter = sshd
 maxretry = 5
@@ -59,7 +72,7 @@ findtime = 10m
 bantime = 1h
 ```
 
-Five failed attempts within ten minutes ban the source IP for an hour. fail2ban only watches the `sshd` auth log and has no interaction with the DNS path (AdGuard, Unbound, Docker). That isolation matters. A jail watching the wrong log file or using the wrong filter is a self-inflicted outage on a box where outages are expensive. Scoping it to one well-understood log source limits the blast radius of a fail2ban mistake to SSH access, never DNS.
+Five failed attempts within ten minutes ban the source IP for an hour. The `ignoreip` line came later (December 2026): the three k3s nodes now probe port 22 for an SSH banner, and they also depend on these Pis for DNS and for the Authelia database replica, so banning one of them would cut both. fail2ban only watches `sshd`'s log (on Debian 13 it reads it from the journal) and has no interaction with the DNS path (AdGuard, Unbound, Docker). That isolation matters. A jail watching the wrong log file or using the wrong filter is a self-inflicted outage on a box where outages are expensive. Scoping it to one well-understood log source limits the blast radius of a fail2ban mistake to SSH access, never DNS.
 
 ## The nftables Trap: Don't Touch /etc/nftables.conf
 
@@ -70,6 +83,7 @@ The obvious way to add a host firewall on Debian is to edit `/etc/nftables.conf`
 The fix: leave `/etc/nftables.conf` and the stock service alone. Use a separate ruleset file and a separate systemd service:
 
 ```nft
+#!/usr/sbin/nft -f
 # /etc/nftables-hostfw.conf
 table inet hostfw {
   chain input {
@@ -108,7 +122,7 @@ WantedBy=multi-user.target
 
 The rules live in a named table (`inet hostfw`) with `policy drop` only on *that* table's input chain. Loading it adds a table; it never flushes or replaces anyone else's. `After=docker.service` and `Wants=docker.service` keep the boot order predictable: Docker sets up its tables first, then this one loads. Keep in mind how nftables evaluates multiple tables on the same hook: an accept in Docker's table does not override a drop in this one. Every port the host stack itself serves has to be listed here explicitly.
 
-What this firewall **covers**: SSH (22), DNS (53; AdGuard runs `network_mode: host`, so this is host-stack traffic, not Docker-NAT'd), AdGuard's web UI (3001), the HAProxy VIP (80/443), Tailscale (41641/udp), and Keepalived VRRP.
+What this firewall **covers**: SSH (22), DNS (53; AdGuard runs `network_mode: host`, so this is host-stack traffic, not Docker-NAT'd), AdGuard's web UI (3001), the HAProxy VIP (80/443), Tailscale (41641/udp), and Keepalived VRRP. Services added to one Pi later get their own accept lines through a per-host list in Ansible (`rpi_optimize_hostfw_extra_rules`), for example the Postgres standby port and Home Assistant on `rpi-srv-02`, each limited to the three k3s nodes as source.
 
 What it **deliberately doesn't cover**: bridge-mode containers like Unbound (5335) and node_exporter (9100). Docker DNATs that traffic in prerouting and it then traverses the FORWARD path, so it never reaches the host's INPUT hook and this table never sees it. I confirmed that with live testing, not just by reading about how Docker's iptables integration works. Restricting bridge-mode container ports would need rules in Docker's own `DOCKER-USER` chain, with careful IPv4/IPv6 handling to avoid breaking container egress. I deferred this: the [MikroTik\*](/go/4w08b21) [already segments these Pis from the wider internet at the network layer](/blog/mikrotik-zero-trust-firewall-terraform/), and the risk of getting `DOCKER-USER` rules wrong on a live DNS server outweighed the marginal benefit of restricting traffic that's already internal-only.
 
@@ -116,7 +130,7 @@ What it **deliberately doesn't cover**: bridge-mode containers like Unbound (533
 
 ## Stopping Slow SD-Card Death
 
-Docker's default `json-file` log driver has no size limit. On a box with a real disk, that's eventually a problem. On a Pi whose only storage is an SD card, it's a slow-motion outage that looks like nothing is wrong until the card is full and everything stops. The fix goes in `/etc/docker/daemon.json`:
+Docker's default `json-file` log driver has no size limit. On a box with a real disk, that's eventually a problem. On a Pi whose only storage is an SD card (true for both Pis when I wrote this; since November 2026 `rpi-srv-02` boots from a USB SSD and keeps the SD card as a fallback), it's a slow-motion outage that looks like nothing is wrong until the card is full and everything stops. The fix goes in `/etc/docker/daemon.json`:
 
 ```json
 {
@@ -128,23 +142,27 @@ Docker's default `json-file` log driver has no size limit. On a box with a real 
 }
 ```
 
-Existing container logs were already at 17MB and 2.7MB when I checked. Not catastrophic yet, but headed for "disk full" months out with zero warning. This setting only applies to containers *created or recreated after* the daemon restart; it doesn't truncate what's already there. The existing oversized logs needed a one-time manual cleanup, and the daemon-wide default stops the problem from coming back.
+Existing container logs on `rpi-srv-01` were already at 17MB and 2.7MB when I checked. Not catastrophic yet, but headed for "disk full" months out with zero warning. This setting only applies to containers *created or recreated after* the daemon restart; it doesn't truncate what's already there. The existing oversized logs needed a one-time manual cleanup, and the daemon-wide default stops the problem from coming back.
+
+The same Ansible role takes the other two big writers off the card. `log2ram` keeps `/var/log` in a 128 MB RAM disk and writes it back to the card periodically instead of on every log line. The file-based swap (`dphys-swapfile`) is removed; swap comes from compressed RAM instead (zram). Raspberry Pi OS sets up its own zram swap now, so in December 2026 I removed the `zram-tools` package the role used to install: the two fought over `zram0` and `zramswap.service` failed on every boot without anyone noticing.
 
 ## Memory Limits: Catching a Leak Before It Takes the Whole Pi Down
 
 ```yaml
-# docker-compose, per service
+# docker-compose, per service (values as of December 2026)
 adguardhome:
   mem_limit: 512m
 unbound:
-  mem_limit: 256m
-promtail:
+  mem_limit: 512m
+alloy:
   mem_limit: 256m
 node_exporter:
   mem_limit: 128m
 autoheal:
   mem_limit: 64m
 ```
+
+Two of these changed since the first version of this post. Unbound went from 256m to 512m in December 2026, because its configured caches (about 416 MB together) no longer fit under the old limit; the caches were halved at the same time. Promtail, the log shipper, reached end of life and was replaced by Grafana Alloy with the same limit.
 
 These numbers are generous, picked from observed usage with real headroom. The goal isn't to constrain normal operation. It's to make sure a memory leak or runaway process in one container hits *that container's* cgroup limit and gets OOM-killed before it starves every other process on the Pi, including the resolver everything depends on. I rolled the limits out incrementally on the replica first, checked with `docker inspect` that they were enforced, and confirmed all containers came back `Up` after the restart with DNS unaffected throughout. On a box this important, "looks fine" isn't enough confirmation.
 
@@ -172,6 +190,8 @@ This is the piece that mattered in practice. The homelab's primary alerting path
 ```bash
 #!/bin/bash
 # Independent DNS health check - ZERO dependency on k3s/Prometheus/Alertmanager
+set -uo pipefail
+
 WEBHOOK_URL="..."
 STATE_FILE="/var/lib/dns-healthcheck.state"
 HOSTNAME=$(hostname)
@@ -188,7 +208,7 @@ if check_dns; then CURRENT_STATE="healthy"; else CURRENT_STATE="unhealthy"; fi
 
 if [ "$CURRENT_STATE" != "$PREV_STATE" ]; then
   if [ "$CURRENT_STATE" = "unhealthy" ]; then
-    MESSAGE="🔴 **${HOSTNAME}**: DNS resolution failing. This alert is independent of the main monitoring stack."
+    MESSAGE="🔴 **${HOSTNAME}**: DNS resolution failing (AdGuard port 53 and/or Unbound port 5335 not answering). This alert is independent of the main monitoring stack."
   else
     MESSAGE="🟢 **${HOSTNAME}**: DNS resolution recovered."
   fi
@@ -205,7 +225,7 @@ A systemd timer runs it every two minutes. Two design choices matter more than t
 
 **It only posts on a state change**, not on every run. A health check that posts every two minutes regardless of state either spams a channel until someone mutes it or trains everyone to ignore it. Tracking the previous state in a file means the alert fires exactly twice per incident: once when it breaks, once when it recovers.
 
-The webhook URL reuses the Discord webhook Alertmanager already posts to. While wiring this up I found that URL committed in plaintext in the cluster's own monitoring config. That needs its own fix, but it was out of scope for this change, so I noted it instead of quietly folding a second, unrelated remediation into the same commit.
+The webhook URL reuses the Discord webhook Alertmanager already posts to. While wiring this up I found that URL committed in plaintext in the cluster's own monitoring config. That needs its own fix, but it was out of scope for this change, so I noted it instead of quietly folding a second, unrelated remediation into the same commit. The fix followed the next day: Alertmanager now reads the webhook from a Secret that External Secrets fills from Vault, and the Pi's copy lives in Ansible Vault.
 
 ## What Got Tested, Not Just Written
 
