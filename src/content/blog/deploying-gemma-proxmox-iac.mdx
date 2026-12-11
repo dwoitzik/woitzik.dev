@@ -2,7 +2,7 @@
 title: "Gemma 4 26B on a Proxmox Mini PC: What Worked and What Didn't"
 description: "Gemma 4 26B with Ollama in a Proxmox LXC built by Terraform and Ansible. The iGPU workaround never held and a CPU-only run froze the host."
 date: "2026-05-02"
-updated: "2026-11-25"
+updated: "2026-12-11"
 tags: ["Homelab", "AI", "Terraform"]
 ---
 
@@ -68,7 +68,7 @@ resource "proxmox_virtual_environment_container" "ct_srv_ai_01" {
 }
 ```
 
-`cores = 8` looks like a limit, but it isn't one. It sets how many CPUs the container sees, not how much CPU time it may use. Proxmox does not isolate CPU between containers by default, so a busy container can take every thread the host has. That comes back in section 3.
+`cores = 8` is a ceiling, but a coarse one. Proxmox implements it as a cpuset: `pvestatd` pins the container to 8 of the host's 16 threads, and the container can keep all 8 of them busy. A separate `cpulimit` is a CFS quota on top of that, and it only adds something when it is lower than `cores`. I got this wrong at first, and that comes back in section 3. You can see the assignment on the host with `pct cpusets`.
 
 The `ignore_changes` on `features` is still useful: on unprivileged containers, Proxmox only lets `root@pam` change most feature flags (everything except `nesting`), so an API token often can't apply them, and Terraform would fight any flag set by hand in the UI.
 
@@ -107,37 +107,69 @@ If you try a GPU workaround on an unsupported AMD iGPU, test it the way it will 
 
 Without the GPU, a large model runs on the CPU. One CPU-only inference run of a 27B model (about 18 GB) took more than 17 minutes and froze the entire host. Every other LXC and VM on the mini PC stopped answering, even at the SSH banner, and the box needed a manual power cycle.
 
-The cause was the missing CPU ceiling from section 1. The fix was a real limit, and it had a trap of its own. The provider version in use back then (`bpg/proxmox` 0.100.0) had no attribute for the container CPU limit, so the cap was a documented manual step: `pct set 201 -cpulimit 6`. A later check on the live host showed it had never been set. The container had no effective ceiling at all, despite the docs saying otherwise.
+My incident note from that night named the likelier trigger: loading an 18 GB model file from a disk that was already under constant contention, on the same host that runs everything else. It also said that a CPU cap only limits the damage, it doesn't prevent a repeat.
 
-Newer provider versions expose `limit` directly, so the cap now lives in Terraform and survives a container rebuild:
+The CPU fix had a trap of its own. I cut the container to 6 cores and wanted a CPU limit on top, but the provider version in use back then (`bpg/proxmox` 0.100.0) had no attribute for it, so the cap was a documented manual step: `pct set 201 -cpulimit 6`. Ten days later a check on the live host showed it had never been set.
+
+At the time I wrote that the container had no effective CPU ceiling at all. That was wrong: `cores` had pinned it to 6 threads the whole time (section 1), and a limit equal to `cores` adds nothing to that. The missing setting still taught me something, because the docs said it was done and it wasn't.
+
+Newer provider versions expose `limit` directly, so the setting now lives in Terraform and survives a container rebuild. Today's values:
 
 ```hcl
   cpu {
-    cores = 6
-    limit = 6
+    cores = 4
+    limit = 4
   }
 ```
 
 The lesson I took from this applies well beyond AI: a manual step next to IaC is a step nobody re-runs after a recreate. If a setting matters, it belongs in the code or in a check that fails when it is missing.
 
-## 4. Two Smaller Ansible Traps
+## 4. Three Ansible Traps
 
-**Pull only when needed.** The first role ran `ollama pull gemma4:26b` on every playbook run. When an unrelated fix in a shared role pulled the AI host into a normal Ansible run, it started a multi-gigabyte download again and drove the host load past 50 and starved the k3s VMs' disk I/O. Since August 2026 the role checks first (today the same check loops over a list of smaller models):
+**Pull only when needed.** The first role ran `ollama pull gemma4:26b` on every playbook run. When an unrelated fix in a shared role pulled the AI host into a normal Ansible run, it started a multi-gigabyte download again and drove the host load past 50 and starved the k3s VMs' disk I/O. Since August 2026 the role checks first. Today the check loops over the models the clients actually use (`qwen2.5:7b-instruct` and `minicpm-v`, set in the role's defaults):
 
 ```yaml
-- name: Check whether the Gemma 4 26B-A4B model is already present
+- name: List installed models
   ansible.builtin.command: ollama list
   register: ollama_list_result
   changed_when: false
+  check_mode: false
 
-- name: Pull the Gemma 4 26B-A4B model
-  ansible.builtin.command: ollama pull gemma4:26b
-  register: ollama_pull_result
-  changed_when: "'downloading' in ollama_pull_result.stdout"
-  when: "'gemma4:26b' not in ollama_list_result.stdout"
+# Pull only what is missing: a pull on every run once caused a host I/O storm.
+- name: Pull missing models
+  ansible.builtin.command: "ollama pull {{ item }}"
+  loop: "{{ ollama_models }}"
+  when: item not in ollama_list_result.stdout
+  changed_when: true
 ```
 
-**Large pulls look like a hang.** A 26B model is a big download. The `ollama pull` task can sit for a long time without output, which is easy to mistake for a stuck playbook.
+**Large pulls look like a hang.** A multi-gigabyte model is a big download. The `ollama pull` task can sit for a long time without output, which is easy to mistake for a stuck playbook.
+
+**Pin the thread count to the container.** Ollama started 8 inference threads (one per physical core of the host) inside a container that only gets 4 CPUs, and `qwen2.5:7b` generated at 0.2 tokens per second. With 4 threads it runs at about 5. I repeated the measurement on 2026-12-11 with the same short prompt: 0.21 tokens per second with 8 threads, 4.8 and 5.4 with 4. The role now bakes `num_thread` into each model under the same tag, so no client has to pass it:
+
+```yaml
+- name: Read each model's parameters
+  ansible.builtin.command: "ollama show {{ item }} --parameters"
+  loop: "{{ ollama_models }}"
+  register: ollama_params
+  changed_when: false
+  check_mode: false
+
+- name: Pin the thread count in each model
+  ansible.builtin.shell: |
+    set -o pipefail
+    printf 'FROM {{ item.item }}\nPARAMETER num_thread {{ ollama_num_thread }}\n' > /tmp/ollama-threads.Modelfile
+    ollama create {{ item.item }} -f /tmp/ollama-threads.Modelfile
+  args:
+    executable: /bin/bash
+  loop: "{{ ollama_params.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+  when: item.stdout is not search('num_thread\\s+' ~ ollama_num_thread ~ '\\b')
+  changed_when: true
+```
+
+`ollama_num_thread` is 4, the same as `cores` in Terraform. If you resize the container, change both.
 
 ## 5. Open WebUI as the Frontend
 
@@ -165,15 +197,67 @@ Because `OLLAMA_BASE_URL` points at the AI container's IP, Open WebUI finds the 
 
 **Update (2026-12-09):** Two weeks after this post, Open WebUI moved from Docker Compose into the k3s cluster. It still points at the same `OLLAMA_BASE_URL`, and the image is now pinned to a version instead of `:main`.
 
+In the cluster it is a Deployment that Argo CD syncs from Git, with an image pinned by digest (`v0.14.0` at the time of writing). Three environment settings each came from a real problem:
+
+```yaml
+        env:
+        - name: OLLAMA_BASE_URL
+          value: http://10.0.20.251:11434
+        # [...]
+        - name: ENABLE_PERSISTENT_CONFIG
+          value: "false"
+        # [...]
+        - name: HF_HOME
+          value: "/app/backend/data/.cache/huggingface"
+        # [...]
+        - name: WEBUI_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: open-webui-secrets
+              key: webui-secret-key
+```
+
+- `ENABLE_PERSISTENT_CONFIG=false`: otherwise settings stored in Open WebUI's database silently override the environment variables from Git ([the full story](/blog/open-webui-enable-persistent-config-env-ignored/)).
+- `HF_HOME` on the data volume: without it the embedding model downloaded again on every restart, took longer than the liveness probe allowed, and the pod crash-looped.
+- `WEBUI_SECRET_KEY` from a Secret (filled from Vault by an ExternalSecret): before that, every restart generated a new key and invalidated every session.
+
+### Egress from a default-deny namespace
+
+My `apps` namespace denies all egress by default. The general web rule allows ports 80 and 443 but excludes `10.0.0.0/8`, so a pod that talks to a LAN address needs its own rule. Without one, Open WebUI showed an empty model list: the pod got `Connection refused` right away, because the k3s network policy controller rejects the packet instead of dropping it. The rule allows exactly one host and one port:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-egress-open-webui-ollama
+  namespace: apps
+spec:
+  podSelector:
+    matchLabels:
+      app: open-webui
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.20.251/32
+      ports:
+        - protocol: TCP
+          port: 11434
+```
+
+Test it from inside the client pod, not from your workstation: `curl http://10.0.20.251:11434/api/version` from the Open WebUI pod returns the Ollama version. Every client needs its own rule. When I checked on 2026-12-11, paperless-gpt had none and got `Connection refused` from its pod, while Open WebUI on the same node reached Ollama.
+
 ## Where It Stands Now
 
-I barely used the local model, and its memory reservation (32 GB at first, still 24 GB in August when live usage was under 40 MB) was one of the largest drivers of memory overcommit on the host. So the container was stopped by default and later cut down to 2 cores and 4 GB. It runs again now (`started = true` in Terraform), because paperless-gpt and Open WebUI use it, sized at 4 cores with a matching CPU limit of 4 and 8 GB for qwen2.5:7b, which swapped at 4 GB. That only fits a small model. A 26B or 27B model no longer fits, and that is a deliberate trade-off: the rest of the homelab matters more than a chat window I rarely open.
+I barely used the local model, and its memory reservation (32 GB at first, still 24 GB in August when live usage was under 40 MB) was one of the largest drivers of memory overcommit on the host. So the container was stopped by default and later cut down to 2 cores and 4 GB. It runs again now (`started = true` in Terraform), because paperless-gpt and Open WebUI are configured to use it, sized at 4 cores with a matching CPU limit of 4 and 8 GB for qwen2.5:7b, which swapped at 4 GB. That only fits a small model. A 26B or 27B model no longer fits, and that is a deliberate trade-off: the rest of the homelab matters more than a chat window I rarely open.
 
 What I would tell someone with the same hardware:
 
 1. **Don't plan on the Vega iGPU.** On `gfx90c`, neither the ROCm override nor the Vulkan path held up under concurrent load here.
-2. **Set a CPU limit before the first big run**, in code, and check on the host that it is really applied.
-3. **Shared host means shared risk.** A 26B model on CPU competes with everything else on the box. If the mini PC also runs your DNS, monitoring or storage, a separate machine is the safer choice.
+2. **Size `cores` before the first big run**, in code, and check on the host what is really applied (`pct cpusets`, `pct config`). `cores` already caps the container; a `cpulimit` only adds something below it.
+3. **Match Ollama's thread count to the container's CPUs.** Here, 8 threads on 4 CPUs meant 0.2 instead of about 5 tokens per second.
+4. **Shared host means shared risk.** A 26B model on CPU competes with everything else on the box. If the mini PC also runs your DNS, monitoring or storage, a separate machine is the safer choice.
 
 The Terraform and Ansible structure itself held up fine: the whole stack is version-controlled and can be rebuilt or resized from code, which is exactly what made shrinking it a one-line change.
 
