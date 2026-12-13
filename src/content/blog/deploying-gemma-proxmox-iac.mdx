@@ -2,7 +2,7 @@
 title: "Gemma 4 26B on a Proxmox Mini PC: What Worked and What Didn't"
 description: "Gemma 4 26B with Ollama in a Proxmox LXC built by Terraform and Ansible. The iGPU workaround never held and a CPU-only run froze the host."
 date: "2026-05-02"
-updated: "2026-12-11"
+updated: "2026-12-13"
 tags: ["Homelab", "AI", "Terraform"]
 ---
 
@@ -246,7 +246,7 @@ spec:
           port: 11434
 ```
 
-Test it from inside the client pod, not from your workstation: `curl http://10.0.20.251:11434/api/version` from the Open WebUI pod returns the Ollama version. Every client needs its own rule. When I checked on 2026-12-11, paperless-gpt had none and got `Connection refused` from its pod, while Open WebUI on the same node reached Ollama.
+Test it from inside the client pod, not from your workstation: `curl http://10.0.20.251:11434/api/version` from the Open WebUI pod returns the Ollama version. Every client needs its own rule. When I checked on 2026-12-11, paperless-gpt had none and got `Connection refused` from its pod, while Open WebUI on the same node reached Ollama. Ollama's log showed no chat or generate request from the cluster since 2026-11-15. The fix on 2026-12-13 is the same one-host, one-port rule for `app: paperless-gpt` (`allow-egress-paperless-gpt-ollama`), and the same request from its pod (`wget`, the image has no curl) now returns the version.
 
 ## Where It Stands Now
 
