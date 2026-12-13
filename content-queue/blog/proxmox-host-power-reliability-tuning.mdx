@@ -70,16 +70,32 @@ A flat rate-limited watchdog re-alerts on every check cycle for a single ongoing
 
 Load alerts at 32 to 34 with nothing unusual running still annoyed me enough that I once removed the line that sends the notification. That line also carried the thin-pool and CPU-temperature alerts, which went quiet with it. Two days later the send line was back and the load bar moved to 50: on this single DRAM-less NVMe, a load of 30 to 40 is mostly processes waiting on I/O, not a busy CPU. Before muting an alert, check what else goes out through the same line.
 
-## World-Readable Power Counters
+## Power Counters for the Exporter, Not for Everyone
 
-The kernel's RAPL power-capping interface (`/sys/class/powercap/intel-rapl:0/energy_uj`; AMD CPUs use the same `intel-rapl` path) is root-only by default. That breaks any unprivileged metrics exporter trying to read power draw, and it fails quietly: no error, the value never populates. A udev rule makes the counters world-readable and survives reboots and device re-enumeration, unlike a one-off `chmod`:
+The kernel's RAPL power-capping interface (`/sys/class/powercap/intel-rapl:0/energy_uj`; AMD CPUs use the same `intel-rapl` path) is root-only by default. That breaks any unprivileged metrics exporter trying to read power draw, and it fails quietly: no error, the value never populates. My first fix was a udev rule that made the counters world-readable, which survives reboots and device re-enumeration, unlike a one-off `chmod`:
 
 ```
-# udev rule
+# first udev rule, replaced on 2026-12-13
 SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/chmod -R a+r /sys%p"
 ```
 
-This is a real security trade-off, and the root-only default exists for a reason. The kernel locked these counters down in 2020 after the PLATYPUS research showed unprivileged energy readings can leak data through a power side channel (CVE-2020-8694 for Intel, CVE-2020-12912 for AMD's RAPL interface). My first write-up of this rule said guests can't see the host's sysfs. That was wrong: inside an LXC container on this host, even as the user `nobody`, `cat /sys/class/powercap/intel-rapl:0/energy_uj` returns the host's counter. Using it needs code running in a guest and a lot of samples, but it is a real exposure for the internet-facing containers. The narrower fix is to make the counters readable for the `node_exporter` group only (`chgrp` plus `g+r` in the udev rule instead of `a+r`), which LXC guests don't map to; on my host that change is still open. On a shared machine, don't use `a+r` at all.
+That was a real security trade-off, and the root-only default exists for a reason. The kernel locked these counters down in 2020 after the PLATYPUS research showed unprivileged energy readings can leak data through a power side channel (CVE-2020-8694 for Intel, CVE-2020-12912 for AMD's RAPL interface). My first write-up of this rule said guests can't see the host's sysfs. That was wrong: inside an LXC container on this host, even as the user `nobody`, `cat /sys/class/powercap/intel-rapl:0/energy_uj` returned the host's counter. Using it needs code running in a guest and a lot of samples, but it was a real exposure for the internet-facing containers.
+
+So I narrowed it. The counters now belong to a dedicated `rapl` group with a fixed gid, 64990, and `node_exporter` is its only member. The udev rule sets the group and mode 0440 on `energy_uj`:
+
+```
+# /etc/udev/rules.d/95-rapl-group.rules
+SUBSYSTEM=="powercap", KERNEL=="intel-rapl:*", RUN+="/bin/sh -c 'chgrp rapl /sys%p/energy_uj && chmod 0440 /sys%p/energy_uj'"
+```
+
+I didn't reuse node_exporter's own group, gid 990: inside my one privileged container, gid 990 is `systemd-timesync`, so a counter readable for group 990 would have been readable in that container too. In unprivileged containers, gid 64990 maps to the overflow group. The exporter still collects (`node_scrape_collector_success{collector="rapl"} 1`), and the same read from inside a container now fails:
+
+```
+$ pct exec 201 -- su -s /bin/sh nobody -c "cat /sys/class/powercap/intel-rapl:0/energy_uj"
+cat: '/sys/class/powercap/intel-rapl:0/energy_uj': Permission denied
+```
+
+The permission also comes back after a re-enumeration: reset to `root:root 400`, a `udevadm trigger --subsystem-match=powercap --action=change` sets it back to `root:rapl 440`. To check your own host, run `ls -l` on `energy_uj`. If others can read it, try the same `cat` from inside a container. Pick the group's gid so that no privileged container uses it for something else.
 
 ## `vm.swappiness`: Reduced, Not Disabled
 
