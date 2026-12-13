@@ -1,13 +1,13 @@
 ---
 title: "Renovate minimumReleaseAge: Why Digest PRs Never Automerge"
-description: "A global minimumReleaseAge left every Renovate digest PR stuck on a pending renovate/stability-days check for two weeks. Root cause and the one-rule fix."
+description: "A global minimumReleaseAge left every Renovate digest PR stuck on a pending renovate/stability-days check for 11 days. Root cause, the fix, and the follow-up for registries without timestamps."
 date: "2026-12-17"
 tags: ["GitOps", "Homelab", "Kubernetes", "Debugging"]
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
-For two weeks, every digest-pinned image in my homelab stopped updating, and nothing alerted. Renovate kept opening PRs, but each one sat on a `renovate/stability-days` check stuck at pending, so automerge never fired. The cause was a global `minimumReleaseAge: "3 days"` combined with how Renovate 42+ handles updates that carry no release timestamp, and the fix was a single package rule setting `minimumReleaseAgeBehaviour: "timestamp-optional"` for digest updates.
+For 11 days, every digest-pinned image in my homelab stopped updating, and nothing alerted. Renovate kept opening PRs, but each one sat on a `renovate/stability-days` check stuck at pending, so automerge never fired. The cause was a global `minimumReleaseAge: "3 days"` combined with how Renovate 42+ handles updates that carry no release timestamp, and the fix was a package rule setting `minimumReleaseAgeBehaviour: "timestamp-optional"` for digest updates. Three weeks later a second, quieter variant of the same problem turned up, and it needed a second rule.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -15,7 +15,7 @@ For two weeks, every digest-pinned image in my homelab stopped updating, and not
 
 A cluster-wide sweep showed the whole media-acquisition stack running stale images: Jellyseerr 2.7.3 plus old builds of Radarr, Sonarr, SABnzbd, NZBHydra2, Bazarr and Autoheal. That shouldn't happen. Those containers run on an LXC that converges to git `main` every 5 minutes, and Renovate is supposed to keep `main` current. It's the auto-merge half of [the operating model](/blog/operating-model-auto-update-human/) that decides what updates itself and what waits for me.
 
-Renovate was doing its part of the job. It had opened a PR for every one of them, and they had been piling up for two weeks: #901 jellyseerr, #889 radarr, #868 sonarr, #859 sabnzbd, #858 nzbhydra2, #854 bazarr, #855 autoheal, and #856 for a digest-pinned GitHub Action. Around ten in total once the pinned k8s digests were counted. Every one carried the same pending check:
+Renovate was doing its part of the job. It had opened a PR for every one of them, and they had been piling up since October 7, 11 days by the time I fixed it: #901 jellyseerr, #889 radarr, #868 sonarr, #859 sabnzbd, #858 nzbhydra2, #854 bazarr, #855 autoheal, and #856 for a digest-pinned GitHub Action. Around ten in total once the pinned k8s digests were counted. Every one carried the same pending check:
 
 ```text
 renovate/stability-days: Updates have not met minimum release age requirement
@@ -50,7 +50,7 @@ The relevant parts of `renovate.json` looked like this:
 And the images it manages are floating tags pinned to a digest:
 
 ```yaml
-    image: lscr.io/linuxserver/radarr:latest@sha256:ade5937813c6ae415b29db729386e53fea3ecf067a019849bafbe2d2a6ec02ba
+    image: lscr.io/linuxserver/radarr:latest@sha256:7dfd049e79c00b16fbc29c3f5d96a9e7b9e73a23930b4c5b3c4541d60b366814
 ```
 
 Nothing exotic. `docker:pinDigests` plus a global soak plus automerge is a common setup, which is why this isn't specific to my repo. Any repository with a global `minimumReleaseAge` and digest-pinned images hits the same wall.
@@ -79,7 +79,7 @@ One package rule, the workaround the upstream issue recommends:
 }
 ```
 
-With `timestamp-optional`, the docs say "Renovate will treat a release without a releaseTimestamp as stable". I kept the global `minimumReleaseAge` exactly as it was. It's recorded as ADR-063 and landed in commit `8f3ef95`, a Renovate-config-only change with no live resources touched. Rollback is reverting the commit.
+With `timestamp-optional`, the docs say "Renovate will treat a release without a releaseTimestamp as stable". I kept the global `minimumReleaseAge` exactly as it was. It's recorded as ADR-063 and landed on 2026-10-18 in commit `8f3ef95` (PR #931), a Renovate-config-only change with no live resources touched. Rollback is reverting the commit.
 
 ## Why This Doesn't Gut the Soak
 
@@ -105,11 +105,28 @@ aa5fc56 2026-10-28 chore(deps): update lscr.io/linuxserver/nzbhydra2:latest dock
 
 Jellyseerr didn't come back as a digest bump. It moved to Seerr v3 in a separate migration (#932), which then took a normal version update to `v3.5.1`.
 
+## Three Weeks Later: Updates That Never Got a PR
+
+The first fix covered digest updates. In November a `LOG_LEVEL=debug` Renovate run showed that it had only fixed the visible half. About 20 updates sat at `result: pending` with no PR at all: headscale v0.29.7 (the cluster was still on v0.29.2), immich-server v3.3.6, n8n, cloudflared, home-assistant, homepage, open-webui, nextcloud, synapse and more.
+
+These were ordinary version updates, not digests, from registries that publish no release timestamp, GHCR above all. That makes them quieter than the first case. A digest update passes the lookup stage and at least opens a PR with a yellow check you can see. A version update without a timestamp already fails the age check at the lookup stage, and the default `internalChecksFilter=strict` then never creates the branch. No PR and no pending check to notice.
+
+The second fix (PR #1058) extends `timestamp-optional` to every Docker update without a timestamp:
+
+```json
+{
+  "matchDatasources": ["docker"],
+  "minimumReleaseAgeBehaviour": "timestamp-optional"
+}
+```
+
+This one costs more. Images from registries without timestamps now get no soak at all, for version updates too. What still holds: every PR needs green CI, stateful services are PR-only, and major updates never automerge. Docker Hub images keep the full three days, because Docker Hub does expose a timestamp.
+
 ## What I Check Now
 
-- **A stability check older than the soak is a bug, not a wait.** If `renovate/stability-days` is still pending on a PR that's been open longer than `minimumReleaseAge`, the age is unknown to Renovate, not too young. Two weeks of pending against a three-day soak should have been obvious, and would have been, if anything had surfaced it.
+- **A stability check older than the soak is a bug, not a wait.** If `renovate/stability-days` is still pending on a PR that's been open longer than `minimumReleaseAge`, the age is unknown to Renovate, not too young. Eleven days of pending against a three-day soak should have been obvious, and would have been, if anything had surfaced it.
 - **The Dependency Dashboard is a monitoring surface.** A dashboard Renovate can't write to is worse than none, because it looks current. The 403 on the issue edit is tracked separately as a token permissions fix.
-- **Match the upstream update type names exactly.** Writing this up, I compared my rule with the issue's workaround, which matches `["digest", "pinDigest", "lockFileMaintenance"]`. Mine matches `["digest", "pin"]`. In Renovate, `pin` and `pinDigest` are different update types, and the docs list `pin` as not supporting minimum release age at all. First-time digest pins of a `latest` tag are exempt from the age check anyway, but a `pinDigest` of a versioned tag on a registry without timestamps would still be held under `timestamp-required`. `pinDigest` belongs in that rule.
+- **Match the upstream update type names exactly.** Writing this up, I compared my rule with the issue's workaround, which matches `["digest", "pinDigest", "lockFileMaintenance"]`. Mine matches `["digest", "pin"]`. In Renovate, `pin` and `pinDigest` are different update types, and the docs list `pin` as not supporting minimum release age at all. First-time digest pins of a `latest` tag are exempt from the age check anyway, but a `pinDigest` of a versioned tag on a registry without timestamps would still be held under `timestamp-required`. For Docker images the datasource rule below already covered that. For GitHub Actions it did not: `helpers:pinGitHubActionDigests` produces a `pinDigest` for every new `uses: owner/action@vX`. Nothing was stuck at the time because every action was already pinned, but I added `pinDigest` to the rule in PR #1532 so the next new action doesn't sit pending.
 - **Read the major-version changelog of tools that gate merges.** The Renovate 42 default flip is documented and defensible. It still changed what an existing config did without the config changing.
 
 <NewsletterCTA />
