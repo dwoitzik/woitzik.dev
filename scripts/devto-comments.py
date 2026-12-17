@@ -17,6 +17,7 @@ import json
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 
 USER = "dwoitzik"
@@ -28,8 +29,16 @@ UA = {"User-Agent": "woitzik-dev-comment-check"}
 
 def get(url):
     req = urllib.request.Request(url, headers=UA)
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return json.load(r)
+    for wait in (5, 15, 30, 60, None):
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.load(r)
+        except urllib.error.HTTPError as e:
+            # dev.to rate-limits bursts; back off instead of losing the whole check
+            if e.code != 429 or wait is None:
+                raise
+            retry = e.headers.get("Retry-After", "")
+            time.sleep(max(wait, int(retry)) if retry.isdigit() else wait)
 
 
 def text(c):

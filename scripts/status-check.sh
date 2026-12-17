@@ -37,7 +37,7 @@ else
 fi
 
 h "dev.to comments without my reply"
-python3 scripts/devto-comments.py 2>&1 | sed -n '/Open (no reply/,$p'
+python3 scripts/devto-comments.py 2>&1 | sed -n '/Open (no reply/,$p;/Error/p'
 
 h "GitHub: open issues and PRs by other people"
 gh search issues --owner dwoitzik --state open --json repository,title,author,createdAt -L 30 \

@@ -1,3 +1,4 @@
 # dev.to comment id_codes that need no further reply (see devto-comments.py)
 3n79c  # userxnom, PBS budget: answered 2026-12-03 inside the softverseadmin sub-thread
 3m79b  # robertpaschal, Trivy: short agreement at the end of a thread, like only
+3pm4n  # zenmesh, k3s lease churn: closing thanks after 2 replies, nothing to answer
