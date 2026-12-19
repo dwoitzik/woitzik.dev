@@ -46,6 +46,11 @@ const ASINS: Record<string, string> = {
   "tapo-l900-5": "B098FJ6LXB", // TP-Link Tapo L900-5 Wi-Fi LED strip, 5 m.
   "devolo-magic-2-wifi-next": "B0876WR26T", // devolo Magic 2 WiFi next single adapter (the second Wi-Fi adapter in use).
   "devolo-magic-2-wifi-next-starter-kit": "B086B2GZ1F", // devolo Magic 2 WiFi next Starter Kit (8614): one WiFi next and one LAN adapter.
+  // UniFi alternatives guide (2026-12-21 post). None of these four is owned; the post says so. Product pages and titles checked on amazon.de 2026-12-19.
+  "mikrotik-hex-s": "B0FHSQXTVK", // MikroTik hEX S (2025) E60iUGS. Not the older hEX S (RB760iGS), which is still listed under a similar name.
+  "omada-er707": "B0C3XLCD3X", // TP-Link Omada ER707-M2. amazon.de only: 404 on amazon.co.uk and amazon.com, so those fall back to search.
+  "omada-er605": "B08MH4VLR3", // TP-Link Omada ER605. 404 on amazon.co.uk; the amazon.com page under this ASIN has a vague title, left unconfirmed.
+  "gl-inet-flint-2": "B0CP7S3117", // GL.iNet GL-MT6000 (Flint 2).
 };
 
 // Amazon Associates tracking IDs. Every other country falls back to the DE
@@ -101,6 +106,8 @@ const VERIFIED: Record<string, Set<string>> = {
     "B0FB2XPTKC",
     "B0FB7KQLR1",
     "B0FNM2KG6R",
+    "B0CP7S3117", // checked 2026-12-19
+    "B0FHSQXTVK", // checked 2026-12-19
   ]),
   "amazon.com": new Set([
     "1098119061",
@@ -124,6 +131,8 @@ const VERIFIED: Record<string, Set<string>> = {
     "B0DZF4VL35",
     "B0FB2XPTKC",
     "B0FB7KQLR1",
+    "B0CP7S3117", // checked 2026-12-19
+    "B0FHSQXTVK", // checked 2026-12-19
   ]),
   "amazon.fr": new Set([
     "1098119061",
