@@ -2,7 +2,7 @@
 title: "Surviving Azure Policies: Zero-Trust Hub & Spoke with Terraform"
 description: "Build an Azure Hub & Spoke network with Terraform that denies internet ingress from day one and survives DeployIfNotExists policies without breaking CI/CD."
 date: "2026-05-03"
-updated: "2026-11-25"
+updated: "2026-12-19"
 tags: ["Azure", "Terraform", "Networking", "Security"]
 ---
 
@@ -120,6 +120,8 @@ resource "azurerm_subnet_network_security_group_association" "spoke2_nsg_bind" {
 ```
 
 The priority gap between 100 and 4096 is intentional. It leaves almost 4,000 free priority values for application-specific rules (an NSG holds up to 1,000 rules) without renumbering the baseline, so your security team can add rules for RDP, SSH, or application ports without touching the foundation.
+
+**Update (2026-12-19):** One limit of that gap was missing here. Rules added between 100 and 4096 can allow more, but they cannot narrow what `Allow-VNet-Inbound` at priority 100 already admits, and the `VirtualNetwork` tag covers the peered hub and connected on-premises ranges. The NSG therefore does not segment anything inside a spoke; isolation between the spokes comes from the missing peering. Since v0.3.0 the module can replace the rule with an allow-list (`allow_vnet_inbound = false` plus `inbound_allow_rules`). It is off by default so that upgrading does not cut existing traffic.
 
 Two things to be clear about. Azure's built-in `DenyAllInBound` rule (priority 65500) already drops unsolicited internet ingress once an NSG is attached; the explicit 4096 deny makes that intent visible in code and in audit exports. And this baseline is inbound only. The default `AllowInternetOutBound` rule still lets workloads reach the internet. To block egress, add an outbound deny for the `Internet` service tag or force-tunnel `0.0.0.0/0` through a firewall in the hub with a route table.
 

@@ -3,7 +3,7 @@ title: "NIS2 Article 21 in Azure: Implementing Network Security Controls with Te
 seoTitle: "NIS2 Article 21 in Azure: Network Controls with Terraform"
 description: "How the network security measures of NIS2 Article 21 map to Azure resources, implemented with Terraform. Concrete code, not legal theory."
 date: "2026-05-17"
-updated: "2026-11-04"
+updated: "2026-12-19"
 tags: ["Azure", "Terraform", "Compliance", "Security"]
 ---
 
@@ -39,7 +39,7 @@ A well-built Azure Hub & Spoke environment managed with Terraform addresses all 
 
 | NIS2 Article 21 Requirement | Azure Control                                                               |
 | --------------------------- | --------------------------------------------------------------------------- |
-| Network Segmentation        | Hub & Spoke VNet topology<br />NSG with Default-Deny                        |
+| Network Segmentation        | Hub & Spoke VNet topology<br />NSG on every spoke subnet                    |
 | Access Control (Network)    | Azure Firewall + Forced Tunneling<br />Private Endpoints (no public access) |
 | Access Control (Identity)   | Managed Identities + RBAC<br />`local_auth_enabled = false`                 |
 | Minimize Attack Surface     | `public_network_access_enabled = false`<br />Private DNS Zones              |
@@ -47,18 +47,18 @@ A well-built Azure Hub & Spoke environment managed with Terraform addresses all 
 
 How those controls line up with the actual points of Article 21(2):
 
-| Article 21(2) point | Directive wording (short)                              | Controls in this article                                            |
-| ------------------- | ------------------------------------------------------ | ------------------------------------------------------------------- |
-| (a)                 | Risk analysis and information system security policies | Supports it; the policy itself is organizational                    |
-| (b)                 | Incident handling                                      | Firewall and NSG logs as detection and investigation data           |
-| (c)                 | Business continuity, backup, disaster recovery         | Not covered here                                                    |
-| (d)                 | Supply chain security                                  | Not covered here                                                    |
-| (e)                 | Security in acquisition, development and maintenance   | Version-controlled, reviewed IaC changes                            |
-| (f)                 | Assessing effectiveness of risk-management measures    | Azure Policy compliance reporting                                   |
-| (g)                 | Cyber hygiene and training                             | Not covered here                                                    |
-| (h)                 | Cryptography and encryption                            | TLS to Private Endpoints; key management is out of scope            |
-| (i)                 | HR security, access control policies, asset management | Segmentation, Default-Deny NSGs, RBAC, Terraform state as inventory |
-| (j)                 | MFA, secured communications                            | Entra ID side, not covered here                                     |
+| Article 21(2) point | Directive wording (short)                              | Controls in this article                                  |
+| ------------------- | ------------------------------------------------------ | --------------------------------------------------------- |
+| (a)                 | Risk analysis and information system security policies | Supports it; the policy itself is organizational          |
+| (b)                 | Incident handling                                      | Firewall and NSG logs as detection and investigation data |
+| (c)                 | Business continuity, backup, disaster recovery         | Not covered here                                          |
+| (d)                 | Supply chain security                                  | Not covered here                                          |
+| (e)                 | Security in acquisition, development and maintenance   | Version-controlled, reviewed IaC changes                  |
+| (f)                 | Assessing effectiveness of risk-management measures    | Azure Policy compliance reporting                         |
+| (g)                 | Cyber hygiene and training                             | Not covered here                                          |
+| (h)                 | Cryptography and encryption                            | TLS to Private Endpoints; key management is out of scope  |
+| (i)                 | HR security, access control policies, asset management | Segmentation, NSGs, RBAC, Terraform state as inventory    |
+| (j)                 | MFA, secured communications                            | Entra ID side, not covered here                           |
 
 ## Control 1: Network Segmentation via Hub & Spoke
 
@@ -90,7 +90,9 @@ resource "azurerm_virtual_network_peering" "hub_to_spoke1" {
 
 Spoke-to-Spoke traffic is blocked by default because VNet peering is not transitive: each Spoke peers with the Hub, not with the other Spokes. Any cross-Spoke communication must be explicitly routed through the Hub and inspected by the Azure Firewall.
 
-## Control 2: Default-Deny at the Subnet Level
+## Control 2: An NSG on Every Spoke Subnet
+
+**Update (2026-12-19):** This section used to be titled "Default-Deny at the Subnet Level" and claimed the NSG below leaves room to tighten the baseline. Neither holds for traffic inside the network, and the text now says so. The route table in Control 3 showed a KMS address Microsoft retired in 2023; it now shows the two current ones.
 
 Network segmentation without enforcement at the subnet level is incomplete. An NSG with an explicit deny rule on every Spoke subnet keeps unexpected internet traffic away from workloads. Azure's built-in `DenyAllInBound` rule at priority 65500 already does this implicitly; the explicit rule makes the intent visible in code and in audit exports:
 
@@ -134,7 +136,9 @@ resource "azurerm_subnet_network_security_group_association" "spoke1_nsg" {
 }
 ```
 
-The priority gap (100 to 4096) leaves room for application-specific rules without touching the baseline, so your security team can add rules for specific ports and protocols without restructuring the NSG.
+This NSG is not default-deny for traffic inside the network. `Allow-VNet-Inbound` sits at priority 100, the first priority Azure allows, and admits every port from everything the `VirtualNetwork` service tag covers: the VNet itself, the peered hub and connected on-premises ranges. The priorities between 100 and 4096 are free for further allow rules, but nothing placed there can narrow what rule 100 already admits. Segmentation between the spokes comes from the missing peering, not from this NSG.
+
+To segment inside a spoke, drop the rule at priority 100, allow the flows you need and deny `VirtualNetwork` behind them (Azure's default rule 65000 would otherwise still admit all VNet traffic). Since v0.3.0 the [hub-spoke module](https://github.com/dwoitzik/terraform-azurerm-hub-spoke) does that with `allow_vnet_inbound = false` and `inbound_allow_rules`. The open rule stays the default so that upgrading does not cut existing traffic.
 
 <ProductCTA variant="inline" slug="azure-firewall-enterprise" />
 
@@ -159,14 +163,21 @@ resource "azurerm_route_table" "spoke_udr" {
     next_hop_in_ip_address = azurerm_firewall.fw.ip_configuration[0].private_ip_address
   }
 
-  # KMS bypass - required for Windows VM activation
+  # KMS bypass - required for Windows VM activation (Azure Global cloud)
   route {
-    name           = "bypass-azure-kms"
-    address_prefix = "23.102.135.246/32"
+    name           = "bypass-azure-kms-1"
+    address_prefix = "20.118.99.224/32"
     next_hop_type  = "Internet"
   }
 
-  # Azure AD bypass - prevents Managed Identity lockouts
+  route {
+    name           = "bypass-azure-kms-2"
+    address_prefix = "40.83.235.53/32"
+    next_hop_type  = "Internet"
+  }
+
+  # Entra ID bypass - sign-ins do not depend on a firewall rule.
+  # Trade-off: this traffic is neither filtered nor logged by the firewall.
   route {
     name           = "bypass-azure-ad"
     address_prefix = "AzureActiveDirectory"
@@ -175,9 +186,9 @@ resource "azurerm_route_table" "spoke_udr" {
 }
 ```
 
-The Firewall then enforces FQDN-based Application Rules: only explicitly allowed destinations can be reached, and everything else is dropped and logged. Those logs feed incident handling under Article 21(2)(b).
+The Firewall then enforces FQDN-based Application Rules: only explicitly allowed destinations can be reached, and everything else is dropped. Whether it is also logged depends on you: Azure collects firewall logs only once a diagnostic setting sends them to a workspace. The [forced-tunneling module](https://github.com/dwoitzik/terraform-azurerm-firewall-forced-tunneling) creates that setting when `log_analytics_workspace_id` is set (v0.3.0 and later) and none otherwise. Without those logs there is nothing to feed incident handling under Article 21(2)(b).
 
-The KMS route above covers the classic `kms.core.windows.net` address. Microsoft has since added newer KMS endpoints (`azkms.core.windows.net`), so check the current list in the Azure Windows activation docs before relying on a single /32.
+The two KMS addresses are the ones Microsoft documents for the Azure Global cloud in [KMS activation with forced tunneling](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-machines/windows/custom-routes-enable-kms-activation). The earlier address `23.102.135.246` has not been in use since March 1, 2023. Fixed IP addresses in routes age without anyone noticing, so check them against that page from time to time. Every bypass route is also traffic the firewall never sees, which is a decision worth writing down.
 
 ## Control 4: Eliminating Public PaaS Endpoints
 
@@ -261,7 +272,7 @@ This architecture addresses the technical network security controls of NIS2 Arti
 
 Infrastructure code is the foundation, not the whole building.
 
-The modules that implement this architecture (Hub & Spoke segmentation, Default-Deny NSGs, forced-tunneled egress through Azure Firewall, Private Endpoints for every data-plane service, Managed Identity instead of static credentials) are available on the templates page, free and MIT licensed. CI lints them; checking them against your own audit requirements is still your job.
+The modules that implement this architecture (Hub & Spoke segmentation, NSGs with an optional allow-list mode, forced-tunneled egress through Azure Firewall, Private Endpoints for every data-plane service, Managed Identity for service-to-service access) are available on the templates page, free and MIT licensed. CI lints them; checking them against your own audit requirements is still your job.
 
 If the network-segmentation concepts behind Article 21 are the unfamiliar part, [Netzwerke: Verstehen, Einrichten, Administrieren\*](/go/4f3kTar) is the reference I still reach for.
 

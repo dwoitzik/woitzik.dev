@@ -12,8 +12,9 @@ This template fixes the resource ordering and adds the bypass routes those servi
 ### What's Included
 
 - Resource ordering that avoids the cycle error on forced tunneling deployments
-- KMS bypass route, so Windows VMs activate
-- Azure AD bypass route, so Managed Identities and sign-in flows keep working
+- KMS bypass routes for the two addresses Microsoft documents, so Windows VMs activate
+- Entra ID bypass route, so sign-ins do not depend on a firewall rule (this traffic is not inspected)
+- Optional firewall logging to a Log Analytics workspace (v0.3.0)
 - Dynamic IP Group fed from spoke CIDRs, no hardcoded IP addresses in rules
 - FQDN application policy for Windows Update and core Microsoft services
 

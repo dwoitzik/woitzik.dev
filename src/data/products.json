@@ -20,13 +20,13 @@
     "slug": "hub-spoke-enterprise-vnet",
     "badge": "Terraform Module",
     "title": "Hub & Spoke: Zero-Trust Edition",
-    "description": "Zero-Trust NSGs, centralized Private DNS, and a DINE policy bypass so Azure Policy remediation does not show up as Terraform drift.",
+    "description": "Spoke NSGs with an optional allow-list mode, centralized Private DNS, and a DINE policy bypass so Azure Policy remediation does not show up as Terraform drift.",
     "repoHref": "https://github.com/dwoitzik/terraform-azurerm-hub-spoke",
     "registryHref": "https://registry.terraform.io/modules/dwoitzik/hub-spoke/azurerm/latest",
     "articleHref": "/blog/azure-terraform-hub-spoke-zero-trust/",
     "tags": ["Azure", "Terraform", "Zero-Trust", "Networking", "Compliance"],
     "bullets": [
-      "Zero-Trust NSG baseline bound to all spoke subnets",
+      "One NSG bound to all spoke subnets: open to VNet traffic by default, allow-list mode opt-in",
       "Centralized Private DNS Zones (Blob, SQL, Key Vault, ACR)",
       "DINE policy lifecycle bypass, so policy remediation does not break the next plan",
       "Environment-aware naming convention throughout",
@@ -45,10 +45,10 @@
     "tags": ["Azure", "Terraform", "Firewall", "Networking", "Zero-Trust"],
     "bullets": [
       "Resource ordering that avoids the cycle error on first apply",
-      "KMS and Azure AD bypass routes keep Windows activation and sign-in working",
+      "KMS and Entra ID bypass routes keep Windows activation and sign-in working",
       "Dynamic for_each subnet binding for any number of spokes",
       "IP Group-based firewall policies, no hardcoded IP addresses",
-      "FQDN baseline rules for Windows Update and core Microsoft services"
+      "FQDN baseline rule for Windows Update with a configurable list, optional firewall logging"
     ],
     "available": true
   },

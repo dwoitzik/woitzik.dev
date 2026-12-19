@@ -2,6 +2,7 @@
 title: "KRITIS Compliance in Azure: Mapping BSIG §§ 30-39 to Terraform"
 description: "The BSIG's technical duties for German KRITIS operators after the NIS2 reform, mapped to Azure Terraform: segmentation, attack detection, and audit trail."
 date: "2026-12-03"
+updated: "2026-12-19"
 tags: ["Azure", "Terraform", "Compliance", "Security"]
 ---
 
@@ -15,6 +16,8 @@ This article maps the technical obligations the BSI-Gesetz puts on operators of 
 
 If you learned KRITIS as "§8a BSIG": that section no longer exists. The NIS2 implementation act (NIS2UmsuCG) rewrote the BSIG in December 2025. The duties that used to sit in §8a are now spread across §30 (risk management for all NIS2 entities), §31 (additional requirements for Betreiber kritischer Anlagen, including attack detection), §32 (incident reporting) and §39 (proof of compliance). The section numbers below refer to the current BSIG.
 
+**Update (2026-12-19):** This post went up on December 3, the day the Gesetz zur Stärkung der Cybersicherheit ([BGBl. 2026 I Nr. 364](https://www.recht.bund.de/bgbl/1/2026/364/regelungstext.pdf)) came into force, and it described §31 and §39 as they stood before that law. Two things changed. §31 Abs. 2 was replaced by Abs. 2 to 6: attack detection stays mandatory, and operators will additionally have to transmit availability and attack indicators to the BSI automatically. And §39 Abs. 1 no longer lists the attack detection duty among the things the three-yearly proof covers. The sections below are corrected against the [current §31](https://www.gesetze-im-internet.de/bsig_2025/__31.html) and [§39](https://www.gesetze-im-internet.de/bsig_2025/__39.html). I also corrected what the NSG example in Control 1 does and does not do.
+
 > **Disclaimer:** This is not legal advice. KRITIS status itself is a threshold question (Betreiber kritischer Anlagen, determined by the sector thresholds, still taken from the BSI-KritisV until the new ordinance under the KRITIS-Dachgesetz replaces it) that a lawyer or compliance officer has to answer, not an infrastructure article. What follows covers the technical network and detection controls the BSIG names, not the organizational program around them (registration, proof documentation, sector-specific B3S standards).
 
 ## What the BSIG Requires from KRITIS Operators
@@ -24,11 +27,13 @@ Strip away the legal language and the BSIG asks four concrete things of a KRITIS
 **1. Risk management measures at the state of the art (§30, §31 Abs. 1)**
 Every NIS2 entity must take "appropriate, proportionate and effective" technical and organizational measures, and they should follow the "Stand der Technik" (§30 Abs. 1 and 2). Operators of critical facilities must go further wherever the effort is not out of proportion to the consequences of an outage (§31 Abs. 1). "Stand der Technik" is a moving target by design: what counted as state of the art in 2022 does not in 2026.
 
-**2. Systems to detect attacks ("Systeme zur Angriffserkennung", SzA, §31 Abs. 2)**
-Mandatory for KRITIS operators since May 2023 (then under §8a Abs. 1a) and carried over into the new law. The systems must continuously and automatically collect and evaluate relevant parameters from live operations, identify threats, and support remediation. A firewall that produces logs nobody reads does not qualify.
+**2. Systems to detect attacks ("Systeme zur Angriffserkennung", SzA, §31 Abs. 2 to 6)**
+Mandatory for KRITIS operators since May 2023 (then under §8a Abs. 1a) and carried over into the new law. The systems must continuously and automatically collect and evaluate suitable parameters from live operations (§31 Abs. 2 Satz 2). They should also be able to receive and process attack indicators and vulnerability information the BSI provides, identify and avoid threats on an ongoing basis, and provide for remediation (Satz 3). A firewall that produces logs nobody reads does not qualify.
+
+Since December 3, 2026 there is a second half to this duty. Under §31 Abs. 3, operators must automatically transmit two things to the BSI: continuous availability indicators for the systems their critical facility depends on, and indicators of actual and potential attacks plus vulnerability information that their detection systems produce. The deadline is twelve months after becoming an operator of a critical facility, but not earlier than twelve months after the BSI has published the technical requirements for the connection (Abs. 6). The BSI can waive the connection for an individual operator. The state of the art "soll" be met for both the detection and the transmission, within proportion to the consequences of an outage (Abs. 5).
 
 **3. Proof of compliance ("Nachweispflicht", §39)**
-KRITIS operators must prove to the BSI, through audits, inspections or certifications, that the measures are in place. Under the old §8a this was every two years; §39 now requires it every three years, with the first deadline set by the BSI. Undocumented, unreproducible infrastructure fails this by default because there is nothing to show an auditor.
+KRITIS operators must prove to the BSI, through security audits, inspections or certifications, that the measures under §30 Abs. 1 in connection with §31 Abs. 1 are in place for their critical facilities. Under the old §8a this was every two years; §39 now requires it every three years. The BSI sets the first date, at the earliest three years after an operator first counts as one. For operators that were already KRITIS under the old law, the earliest date is three years after their last §8a proof (§39 Abs. 3). Until December 2, 2026, §39 Abs. 1 also named the attack detection duty of §31 Abs. 2 as part of this proof. That reference was deleted. The duty to run attack detection is unchanged, and the BSI can still order an audit of it under §61 Abs. 1, but it is no longer listed in the three-yearly proof. Undocumented, unreproducible infrastructure fails this by default because there is nothing to show an auditor.
 
 **4. Incident reporting (§32)**
 Significant security incidents go to the joint reporting office of BSI and BBK in three stages: an early warning within 24 hours of becoming aware, an incident notification within 72 hours, and a final report one month after that. You cannot report what your infrastructure never logged.
@@ -39,7 +44,7 @@ Significant security incidents go to the joint reporting office of BSI and BBK i
 BSIG Requirement                  →    Azure Control
 ──────────────────────────────────────────────────────────
 Stand der Technik (Segmentation)  →    Hub & Spoke VNet topology
-                                        NSG Default-Deny
+                                        NSG rules per subnet
 Stand der Technik (Access)        →    Azure Firewall + Forced Tunneling
                                         Managed Identities, no static keys
 Angriffserkennung (SzA)           →    VNet Flow Logs → Log Analytics
@@ -83,6 +88,8 @@ resource "azurerm_subnet_network_security_group_association" "spoke_bind" {
 }
 ```
 
+Be clear about what this rule does. Azure's default rule `DenyAllInbound` already drops inbound internet traffic, so `Deny-Internet-Inbound` changes no behaviour. It puts the intent into code and into every rule export. It also does nothing about traffic inside the network: Azure's default rule `AllowVNetInBound` admits everything the `VirtualNetwork` service tag covers, which includes peered VNets and connected on-premises ranges. Segmentation between spokes comes from the topology (spokes are not peered with each other), not from this NSG. To segment inside a spoke you need explicit allow rules followed by a deny for `VirtualNetwork`. Since v0.3.0 the hub-spoke module has a switch for that (`allow_vnet_inbound = false` plus `inbound_allow_rules`); it is off by default so that upgrading does not cut existing traffic.
+
 The difference from a generic hardening pass is that for KRITIS, this NSG configuration becomes evidence in the §39 audit. An auditor doesn't want a screenshot of the Azure portal. They want to see that the control existed at deployment time and has stayed in place, and a `terraform plan` showing zero drift demonstrates exactly that.
 
 ## Control 2: Systeme zur Angriffserkennung (SzA)
@@ -118,6 +125,8 @@ resource "azurerm_network_watcher_flow_log" "spoke_flow_log" {
 
 `traffic_analytics` turns raw flow logs into something you can detect with. It enriches flows with Microsoft's threat intelligence, flags traffic to and from known-malicious IPs, and surfaces it in the Log Analytics workspace. That is what "Angriffserkennung" means in practice rather than in policy language. Azure offers processing intervals of 10 or 60 minutes. A system that has to justify its detection latency to an auditor should use 10.
 
+None of this covers the new transmission duty in §31 Abs. 3. What the connection to the BSI looks like technically is for the BSI to define and publish (§31 Abs. 6), and the twelve-month clock does not start before that. Until then the sensible preparation is the same as for detection itself: have the availability and attack data in one workspace, in a form you can export.
+
 Flow logs plus Traffic Analytics cover the network layer. A complete SzA in the BSI's sense usually also needs a SIEM layer (Microsoft Sentinel on the same workspace, for example) with detection rules and someone who responds to them.
 
 Pair this with Azure Firewall's threat intelligence mode set to `Deny` rather than `Alert`. For KRITIS infrastructure, alerting on a known-malicious IP without blocking it falls short of the "Stand der Technik" bar:
@@ -145,7 +154,7 @@ resource "azurerm_subscription_policy_assignment" "require_vnet_flow_logs" {
 }
 ```
 
-Every Terraform apply traces back to a timestamped, attributable Git commit. Every policy assignment keeps verifying that the control is still in place after deployment. When the three-year audit comes around, the evidence is `git log` plus the Azure Policy compliance report, not a fire drill reconstructing what was deployed two years ago.
+Every Terraform apply traces back to a timestamped, attributable Git commit. Every policy assignment keeps verifying that the control is still in place after deployment. When the three-year audit comes around, the evidence is `git log` plus the Azure Policy compliance report, not a fire drill reconstructing what was deployed two years ago. Keep the detection layer from Control 2 in that evidence even though §39 Abs. 1 no longer names it: the duty itself still applies, and the BSI can order an audit of it outside the three-year cycle (§61 Abs. 1).
 
 ## Control 4: The Incident Reporting Clock
 
@@ -185,12 +194,12 @@ This addresses the technical network security and detection controls behind §§
 
 A Hub & Spoke deployment built against the KRITIS sections of the BSIG gives you:
 
-- Network segmentation and default-deny as the baseline, not a follow-up ticket
+- Network segmentation between spokes as the baseline, and an NSG you still have to tighten for segmentation inside a spoke
 - VNet flow logs with Traffic Analytics as the network-layer part of "Angriffserkennung," not just log storage
 - Azure Firewall threat intelligence in blocking mode
 - Continuous Azure Policy compliance evidence for the §39 audit
 - A centralized, timestamped log trail that answers the first question of a §32 report
 
-The same [Hub & Spoke module](https://github.com/dwoitzik/terraform-azurerm-hub-spoke) behind the [NIS2 Article 21 mapping](/blog/nis2-article-21-azure-terraform/) on this blog is the foundation here too. KRITIS doesn't need a different network architecture. It needs the detection and evidence layer on top of the same segmentation.
+The same [Hub & Spoke module](https://github.com/dwoitzik/terraform-azurerm-hub-spoke) behind the [NIS2 Article 21 mapping](/blog/nis2-article-21-azure-terraform/) on this blog is the foundation here too. KRITIS doesn't need a different network architecture. It needs the detection and evidence layer on top of the same segmentation. The module itself contains neither flow logs nor Azure Policy; the code for those is in this post. Since v0.3.0 it can send its NSG logs to a Log Analytics workspace when `log_analytics_workspace_id` is set, and the [forced-tunneling module](https://github.com/dwoitzik/terraform-azurerm-firewall-forced-tunneling) does the same for the firewall logs. Both are off by default.
 
 If the underlying networking concepts (peering, flow logs, segmentation) are the unfamiliar part rather than the Terraform syntax, [Netzwerke: Verstehen, Einrichten, Administrieren*](/go/4f3kTar) is the reference I keep coming back to.

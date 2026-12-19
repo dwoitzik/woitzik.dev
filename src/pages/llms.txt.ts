@@ -45,7 +45,7 @@ export const GET: APIRoute = async () => {
     "## Terraform Modules (free, MIT licensed)",
     "",
     "- [Azure Acmebot: Zero-Trust Edition](https://woitzik.dev/templates/): Let's Encrypt automation for Azure with Private Link isolation and Managed Identity",
-    "- [Hub & Spoke: Zero-Trust Edition](https://woitzik.dev/templates/): Zero-Trust NSGs, centralized Private DNS, DINE policy bypass",
+    "- [Hub & Spoke: Zero-Trust Edition](https://woitzik.dev/templates/): Spoke NSGs with optional allow-list mode, centralized Private DNS, DINE policy bypass",
     "- [Azure Firewall: Forced Tunneling Edition](https://woitzik.dev/templates/): Forced tunneling without the Terraform cycle error, with KMS and Azure AD bypass routes",
     "- [Azure OpenAI RAG: Zero-Trust Networking](https://woitzik.dev/templates/): Private Endpoints and Private DNS for Azure OpenAI and AI Search, Managed Identity RBAC instead of shared keys",
     "- [Private AKS: Zero-Trust Edition](https://woitzik.dev/templates/): Private API server, forced-tunneled egress, private-endpoint-only ACR and Key Vault",

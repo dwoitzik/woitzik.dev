@@ -11,7 +11,8 @@ VNet-isolated certificate automation for Azure. The module deploys the open-sour
 
 - Automated issuance and renewal via Let's Encrypt (DNS-01)
 - Certificates stored directly in Azure Key Vault
-- System-Assigned Managed Identity, no hardcoded credentials
+- System-Assigned Managed Identity for Key Vault and DNS access. The login client secret and the storage account key remain static credentials and are stored in the Terraform state
+- Pinned upstream Acmebot package instead of `latest.zip` (v0.3.0)
 - Full Private Link isolation: Storage, Key Vault, and Function App all behind Private Endpoints
 - Default-deny network rules, public network access disabled
 - Optional zone balancing on the App Service Plan
