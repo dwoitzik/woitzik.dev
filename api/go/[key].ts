@@ -105,7 +105,7 @@ const VERIFIED: Record<string, Set<string>> = {
     "B0DZQK5ZWN",
     "B0FB2XPTKC",
     "B0FB7KQLR1",
-    "B0FNM2KG6R",
+    // B0FNM2KG6R removed 2026-12-19: on amazon.co.uk this ASIN shows a GMKtec G5S N5095, not the M5 Ultra. Falls back to search.
     "B0CP7S3117", // checked 2026-12-19
     "B0FHSQXTVK", // checked 2026-12-19
   ]),
