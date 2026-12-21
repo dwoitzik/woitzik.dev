@@ -1,0 +1,171 @@
+---
+title: "RAID Levels for a Home NAS: Which One, and How Much Space You Get"
+seoTitle: "RAID 1, 5, 6 or 10 for a Home NAS? Usable Capacity Compared"
+description: "Two drives: mirror them. Four drives: RAID 5 or SHR-1 for space, RAID 6 for safety. Usable capacity per RAID level with worked examples, cost per usable TB at December 2026 drive prices, and what RAID does not protect."
+date: "2026-12-30"
+tags: ["Storage", "Hardware", "Homelab"]
+---
+
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
+For a home NAS the choice of RAID level is shorter than the list of levels suggests. With two drives, mirror them (RAID 1, or SHR-1 on a Synology). With four drives, take RAID 5 or SHR-1 if you want the most space and RAID 6 or SHR-2 if you want to survive a second failure during a rebuild. This guide shows how much usable space each level leaves you, what a usable terabyte costs at the drive prices I saw on amazon.de on 21 December 2026, and which risks no RAID level covers. If you only want the number for your own drives, the [RAID calculator](/tools/raid-calculator/) on this site does the arithmetic, including mixed drive sizes.
+
+> **What's hands-on here and what isn't:** The capacity figures are arithmetic and match the formulas in the calculator. My own homelab doesn't use a NAS; my backups go from Proxmox Backup Server to a single USB-attached disk on the host, which is its own compromise and not a RAID. I don't own the drives or NAS units linked below. Drive models and prices come from the linked amazon.de listings, checked on 2026-12-21. I have no rebuild-time or failure-rate measurements of my own, so there are none in this post.
+
+## TL;DR: Which RAID Level for How Many Drives
+
+| Drives | Take            | Usable space | Survives                                            |
+| ------ | --------------- | ------------ | --------------------------------------------------- |
+| 2      | RAID 1 or SHR-1 | one drive    | one drive failure                                   |
+| 3      | RAID 5 or SHR-1 | two drives   | one drive failure                                   |
+| 4      | RAID 5 or SHR-1 | three drives | one drive failure                                   |
+| 4      | RAID 6 or SHR-2 | two drives   | any two drive failures                              |
+| 4      | RAID 10         | two drives   | one failure, a second one if it hits the other pair |
+| any    | not RAID 0      | all drives   | nothing                                             |
+
+"One drive" means the capacity of the smallest drive in the array. With drives of different sizes, classic RAID levels treat every drive as if it were the smallest one. Synology's SHR is the exception, and that case has its own section below.
+
+## How Usable Capacity Is Calculated
+
+Every RAID level trades raw capacity for redundancy in a fixed way. With `n` drives of the same size `s`:
+
+| Level   | Usable capacity | Share of raw capacity with 4 drives | Minimum drives |
+| ------- | --------------- | ----------------------------------- | -------------- |
+| RAID 0  | `n × s`         | 100%                                | 2              |
+| RAID 1  | `s`             | 50% with two drives                 | 2              |
+| RAID 5  | `(n − 1) × s`   | 75%                                 | 3              |
+| RAID 6  | `(n − 2) × s`   | 50%                                 | 4              |
+| RAID 10 | `(n ÷ 2) × s`   | 50%                                 | 4              |
+
+RAID 0 stripes data across all drives with no redundancy. RAID 1 writes the same data to every drive. RAID 5 spreads one drive's worth of parity across the array, RAID 6 two drives' worth. RAID 10 builds mirrored pairs and stripes across them.
+
+### Worked Examples
+
+| Drives   | RAID 0 | RAID 1 | RAID 5 | RAID 6 | RAID 10 |
+| -------- | ------ | ------ | ------ | ------ | ------- |
+| 2 × 4 TB | 8 TB   | 4 TB   | n/a    | n/a    | n/a     |
+| 2 × 8 TB | 16 TB  | 8 TB   | n/a    | n/a    | n/a     |
+| 3 × 4 TB | 12 TB  | 4 TB   | 8 TB   | n/a    | n/a     |
+| 4 × 4 TB | 16 TB  | 4 TB   | 12 TB  | 8 TB   | 8 TB    |
+| 4 × 8 TB | 32 TB  | 8 TB   | 24 TB  | 16 TB  | 16 TB   |
+
+### Why the NAS Shows Less Than the Table
+
+Two things shrink the number further, and neither is a fault. Drive vendors count in decimal terabytes (1 TB is 10^12 bytes), while many operating systems display binary tebibytes (1 TiB is 2^40 bytes). A 4 TB drive is about 3.64 TiB, and a 12 TB array is about 10.91 TiB, before a single file is stored. On top of that the filesystem reserves space for its own metadata. Plan with the decimal figure from the table and expect the NAS to show roughly 9% less from the unit conversion alone.
+
+## RAID 1: The Answer for Two Drives
+
+Two drives in a mirror is the standard home NAS setup, and for good reason. Either drive can fail and the data is still there. A rebuild copies one drive to its replacement, which is the simplest rebuild there is. You pay for it with half the raw capacity.
+
+RAID 0 with two drives gives you both drives' capacity and loses everything when either one fails. That makes the array less reliable than a single drive, because there are now two drives that can end it. It has a place for scratch data you can recreate. It has no place under photos.
+
+## RAID 5 or RAID 6: The Four-Drive Decision
+
+With four drives, RAID 5 leaves three drives of space and RAID 6 leaves two. The difference is what happens after the first drive fails.
+
+A RAID 5 array with a failed drive has no redundancy left. The rebuild onto the replacement reads every remaining drive from start to finish, and if a second drive fails before it completes, the array is gone. A RAID 6 array in the same situation can still lose one more drive. The larger the drives, the longer the rebuild runs, and the longer the array sits in that state.
+
+How to decide:
+
+- **RAID 5 (or SHR-1)** if the NAS is one of several copies. If everything on it also exists somewhere else, a failed rebuild costs you a restore, not the data.
+- **RAID 6 (or SHR-2)** if the NAS holds the primary copy of something large that would take days to restore, or if you can't replace a failed drive quickly.
+
+RAID 6 on four drives gives the same usable space as RAID 10. The difference is which failures it survives: RAID 6 survives any two drives, RAID 10 survives a second failure only if it hits the other mirror pair.
+
+## RAID 10: When Rebuild Simplicity Matters
+
+RAID 10 on four drives mirrors two pairs and stripes across them. Usable space is half the raw capacity, the same as RAID 6 on four drives. A rebuild copies from the surviving half of one pair instead of recalculating parity across the whole array. That is the argument for it on a host that also runs virtual machines or databases off the same disks. For a NAS that mostly stores files and backups, RAID 6 gives you the stronger failure guarantee for the same space.
+
+## SHR and Mixed Drive Sizes
+
+Classic RAID levels size every drive down to the smallest one. Put a 2 TB drive and two 4 TB drives into RAID 5 and each 4 TB drive contributes only 2 TB: usable space is 4 TB out of 10 TB raw.
+
+Synology Hybrid RAID handles this differently. It slices the drives and builds redundancy across the slices, so usable space is the total minus the largest drive (SHR-1) or the two largest (SHR-2). The same three drives give 6 TB in SHR-1. With two drives SHR-1 behaves like RAID 1: a 4 TB and a 2 TB drive still give 2 TB, because a mirror can't be larger than its smaller half.
+
+| Drives           | RAID 5 | SHR-1 |
+| ---------------- | ------ | ----- |
+| 4 + 4 TB         | n/a    | 4 TB  |
+| 2 + 4 TB         | n/a    | 2 TB  |
+| 2 + 4 + 4 TB     | 4 TB   | 6 TB  |
+| 4 + 4 + 4 + 4 TB | 12 TB  | 12 TB |
+
+This matters when you grow a NAS over the years. You can start a four-bay unit like the [Synology DS425+\*](/go/4ptIiVP) with two drives and add larger ones later without losing their extra capacity. On a two-bay unit like the [DS225+\*](/go/4hmdcNX) or the [TerraMaster F2-425\*](/go/3T4phgR) the question doesn't come up: two bays means a mirror. The [NAS guide](/blog/best-nas-home-backup-2026/) compares these units, and the [calculator](/tools/raid-calculator/) accepts mixed sizes for SHR-1 and SHR-2.
+
+## What a Usable Terabyte Costs
+
+On 21 December 2026 the linked amazon.de listings showed these prices for NAS drives:
+
+| Drive                                              | Price that day |
+| -------------------------------------------------- | -------------- |
+| [Seagate IronWolf 4TB\*](/go/seagate-ironwolf-4tb) | about €210     |
+| [WD Red Plus 4TB\*](/go/wd-red-plus-4tb)           | about €221     |
+| [Seagate IronWolf 8TB\*](/go/seagate-ironwolf-8tb) | about €370     |
+| [WD Red Plus 8TB\*](/go/wd-red-plus-8tb)           | about €373     |
+
+Taking the Seagate prices, the cost per usable terabyte depends more on the RAID level than on the drive:
+
+| Setup            | Drives cost | Usable | Per usable TB |
+| ---------------- | ----------- | ------ | ------------- |
+| 2 × 4 TB, RAID 1 | €420        | 4 TB   | €105          |
+| 2 × 8 TB, RAID 1 | €740        | 8 TB   | about €93     |
+| 4 × 4 TB, RAID 5 | €840        | 12 TB  | €70           |
+| 4 × 4 TB, RAID 6 | €840        | 8 TB   | €105          |
+| 4 × 8 TB, RAID 5 | €1,480      | 24 TB  | about €62     |
+| 4 × 8 TB, RAID 6 | €1,480      | 16 TB  | about €93     |
+
+Two things follow. A two-drive mirror of 8 TB drives gives the same space as four 4 TB drives in RAID 6 for €100 less, with two bays instead of four, though it survives one failure instead of two. And the second parity drive in RAID 6 makes a usable terabyte 50% more expensive than RAID 5 on the same four drives. Whether that is worth it is the decision from the section above, not a question of price.
+
+These are one day's prices and they move. The table is there for the method: divide what the drives cost by what the RAID level leaves you.
+
+### Which Drives
+
+Both lines linked here are sold as NAS drives: rated for continuous operation and, per the listings, for a workload of 180 TB per year. Both Seagate listings state "All-CMR" in the title, and WD positions the Red Plus line as CMR. That matters for RAID because a rebuild is one long sustained write, which is the workload shingled (SMR) drives handle worst. Before you order, also check your NAS vendor's compatibility list. Synology in particular has changed its rules on third-party drives more than once, which the [NAS guide](/blog/best-nas-home-backup-2026/) covers.
+
+Buying all drives from one listing on one day gets you drives from the same production batch. Some people split the order across two sellers or two brands so the drives don't share a batch. I have no data of my own on whether that helps, so take it as a common practice, not a finding.
+
+## What RAID Does Not Protect
+
+RAID keeps the array available when a drive dies. It does nothing in these cases:
+
+- **Deletion and overwriting.** A deleted file is deleted on every drive at once.
+- **Ransomware and corruption.** Encrypted or damaged data is mirrored as faithfully as good data.
+- **The NAS itself.** A failed power supply, a firmware bug or a controller fault takes all drives offline together.
+- **Fire, theft, water.** All drives sit in the same box.
+
+That is why RAID is not a backup, and why the capacity you plan should include a second copy somewhere else. [The 3-2-1 backup strategy, explained properly](/blog/321-backup-strategy-explained/) goes through what the second and third copy have to look like, and [the restore test I had never run](/blog/backup-restore-test-never-verified-network-conflict/) shows what happens when the copy exists but nobody has tried to read it back.
+
+## Frequently Asked Questions
+
+### How Do I Calculate RAID 5 Usable Capacity?
+
+Multiply the size of the smallest drive by the number of drives minus one. Four 4 TB drives give `(4 − 1) × 4 = 12 TB`. With mixed sizes, every drive counts as the smallest one. The [RAID calculator](/tools/raid-calculator/) does this for any combination.
+
+### How Much Usable Space Does RAID 6 Give?
+
+The size of the smallest drive times the number of drives minus two. Four 8 TB drives give 16 TB, six give 32 TB. RAID 6 needs at least four drives.
+
+### RAID 0 vs RAID 1: What Is the Usable Capacity?
+
+With two drives of the same size, RAID 0 gives you both drives (100% of raw capacity) and RAID 1 gives you one (50%). Two 4 TB drives are 8 TB in RAID 0 and 4 TB in RAID 1. RAID 0 loses everything when one drive fails; RAID 1 survives it.
+
+### How Much Space Does RAID 10 Leave?
+
+Half the raw capacity: the number of mirror pairs times the smallest drive. Four 4 TB drives give 8 TB.
+
+### Is RAID 5 Still Safe with Large Drives?
+
+It is as safe as your second copy. RAID 5 has no redundancy during a rebuild, and a rebuild on large drives runs long. If the NAS is a backup target or its contents exist elsewhere, RAID 5 is a reasonable trade for the extra space. If it is the only copy, either add a backup first or use RAID 6.
+
+### Should I Use SHR or RAID 5 on a Synology?
+
+SHR-1 gives the same usable space as RAID 5 when all drives are the same size, and more when they are not. If you expect to replace drives with larger ones over time, SHR is the more flexible choice. SHR is Synology-specific, so it is not an option on other vendors' units.
+
+### Can I Change the RAID Level Later?
+
+It depends on the NAS. Some migrations are supported in place, for example adding a drive to a mirror to get RAID 5, and others mean backing up, rebuilding the array and restoring. Check the vendor's documentation for your model before you rely on it, and treat any migration as a reason to verify your backup first.
+
+## Conclusion
+
+Two drives: mirror them. Four drives: RAID 5 or SHR-1 when the NAS is one copy among several, RAID 6 or SHR-2 when it holds the copy you can't easily restore. Leave RAID 0 for data you can recreate. Then check what the choice leaves you in the [RAID calculator](/tools/raid-calculator/), divide the drive bill by that number, and put the difference toward the thing RAID can't do: a second copy in another place.
+
+For the hardware side, see [the best NAS for home backup](/blog/best-nas-home-backup-2026/) and, for how long the first full copy takes over your network, the [transfer time calculator](/tools/transfer-time-calculator/).

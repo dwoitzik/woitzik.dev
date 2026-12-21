@@ -51,6 +51,17 @@ const ASINS: Record<string, string> = {
   "omada-er707": "B0C3XLCD3X", // TP-Link Omada ER707-M2. amazon.de only: 404 on amazon.co.uk and amazon.com, so those fall back to search.
   "omada-er605": "B08MH4VLR3", // TP-Link Omada ER605. 404 on amazon.co.uk; the amazon.com page under this ASIN has a vague title, left unconfirmed.
   "gl-inet-flint-2": "B0CP7S3117", // GL.iNet GL-MT6000 (Flint 2).
+  // Intel NUC alternatives guide (2026-12-26 post) and the mini PC guide. None of these is owned; the posts say so. Product pages, titles and stock checked on amazon.de 2026-12-21.
+  "asus-nuc-15-pro-kit": "B0DY852CPN", // ASUS NUC 15 Pro Tall Kit RNUC15CRHU500002, Core Ultra 5 225H, barebone (no RAM, SSD or OS). 404 on amazon.co.uk.
+  "minisforum-ms-01": "B0D45JQCN7", // Minisforum MS-01 with Core i5-12600H, barebone. Not the i9 or the 32GB/1TB sets listed under similar titles.
+  "minisforum-um890-pro": "B0HCVMNN4X", // Minisforum UM890 Pro, Ryzen 9 8945HS, barebone.
+  "crucial-ddr5-sodimm-32gb": "B0BLTDRRLF", // Crucial 32GB kit (2x16GB) DDR5-5600 SO-DIMM, CT2K16G56C46S5.
+  "crucial-ddr4-sodimm-32gb": "B08C4X9VR5", // Crucial 32GB kit (2x16GB) DDR4-3200 SO-DIMM. The 64GB kit is the older key 3QZejZn.
+  // RAID levels guide (2026-12-30 post). None owned. Checked on amazon.de 2026-12-21; both Seagate titles say "All-CMR", the WD Red Plus line is CMR per the WD listings.
+  "seagate-ironwolf-4tb": "B09NHV3CK9", // Seagate IronWolf 4TB ST4000VNZ06.
+  "seagate-ironwolf-8tb": "B0BM4T2L86", // Seagate IronWolf 8TB ST8000VNZ02.
+  "wd-red-plus-4tb": "B08VH8C3WZ", // WD Red Plus 4TB (WD40EFZX on amazon.co.uk).
+  "wd-red-plus-8tb": "B0DR8YBN5X", // WD Red Plus 8TB.
 };
 
 // Amazon Associates tracking IDs. Every other country falls back to the DE
@@ -108,6 +119,14 @@ const VERIFIED: Record<string, Set<string>> = {
     // B0FNM2KG6R removed 2026-12-19: on amazon.co.uk this ASIN shows a GMKtec G5S N5095, not the M5 Ultra. Falls back to search.
     "B0CP7S3117", // checked 2026-12-19
     "B0FHSQXTVK", // checked 2026-12-19
+    "B0D45JQCN7", // checked 2026-12-21
+    "B0HCVMNN4X", // checked 2026-12-21
+    "B0BLTDRRLF", // checked 2026-12-21
+    "B08C4X9VR5", // checked 2026-12-21
+    "B09NHV3CK9", // checked 2026-12-21
+    "B0BM4T2L86", // checked 2026-12-21
+    "B08VH8C3WZ", // checked 2026-12-21
+    "B0DR8YBN5X", // checked 2026-12-21
   ]),
   "amazon.com": new Set([
     "1098119061",

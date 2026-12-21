@@ -1,0 +1,214 @@
+---
+title: "Intel NUC Alternatives in 2026: 5 Mini PCs for a Homelab"
+seoTitle: "Intel NUC Alternatives 2026: 5 Mini PCs for a Homelab"
+description: "The NUC still exists, ASUS builds it. But a barebone plus 32GB of DDR5 now costs over €1,100, so the better NUC alternatives in 2026 ship with memory. Five options compared for Proxmox and k3s."
+date: "2026-12-26"
+tags: ["Hardware", "Homelab", "Review"]
+---
+
+<em>Disclosure: This post contains Amazon affiliate links (marked with &#42;). As an Amazon Associate I earn from qualifying purchases. Buying through them costs you nothing extra.</em>
+
+If you are looking for an Intel NUC alternative for a homelab in 2026, the answer depends on one thing most comparisons skip: whether the box ships with memory. The NUC itself is still on sale, ASUS builds it now. But when I priced the parts on amazon.de on 21 December 2026, a 32GB DDR5 SO-DIMM kit cost more than the NUC barebone it goes into. This guide shows what five options cost once they can boot, which of them replaces which NUC strength, and where each one falls short.
+
+> **What's hands-on here and what isn't:** My homelab runs on one mini PC, a BMAX B5A Pro with a Ryzen 7 5825U, with Proxmox, k3s and Terraform-managed VMs on it. I don't own any of the five machines in this guide, and I have never owned an Intel NUC. Everything below comes from the manufacturers' spec pages and the linked amazon.de listings, checked on 2026-12-21. There are no benchmarks or power measurements of my own in this post.
+
+## TL;DR: The Picks
+
+| Model                                              | CPU                      | Memory in the box         | Network                  | Price on amazon.de (2026-12-21) | Best For                     |
+| -------------------------------------------------- | ------------------------ | ------------------------- | ------------------------ | ------------------------------- | ---------------------------- |
+| [GMKtec M5 Ultra\*](/go/4gN53Sv)                   | Ryzen 7 7730U (8C/16T)   | 16GB DDR4, max 64GB       | 2x 2.5GbE                | about €660                      | Best NUC replacement overall |
+| [Beelink S12 Pro\*](/go/4gGnuZ3)                   | Intel N100 (4C/4T)       | 16GB DDR4, max 16GB       | 1 port, see note         | about €350                      | Low-power NUC replacement    |
+| [ASUS NUC 15 Pro kit\*](/go/asus-nuc-15-pro-kit)   | Core Ultra 5 225H        | none (barebone), max 96GB | 1x 2.5GbE (Intel I226-V) | about €405 without RAM and SSD  | Staying with the NUC         |
+| [Minisforum MS-01\*](/go/minisforum-ms-01)         | Core i5-12600H (12C/16T) | none (barebone), max 96GB | 2x 10G SFP+, 2x 2.5GbE   | about €500 without RAM and SSD  | Networking and expansion     |
+| [Minisforum UM890 Pro\*](/go/minisforum-um890-pro) | Ryzen 9 8945HS (8C/16T)  | none (barebone), max 96GB | 2x 2.5GbE                | about €500 without RAM and SSD  | Most CPU per euro, AMD       |
+
+<em>Prices are what the linked amazon.de listing showed on 2026-12-21 and they move. All five listings were in stock that day. The S12 Pro's network port is a single one; Beelink specified it as 1GbE, the listing advertises 2.5GbE, and I cover that in the [mini PC guide](/blog/best-mini-pc-homelab-2026/).</em>
+
+The short version: if you want a box that works the day it arrives, buy the **[GMKtec M5 Ultra\*](/go/4gN53Sv)**. It has two network ports, where a NUC has one, and two memory slots that go to 64GB. If your NUC only ever ran a few containers, the **[Beelink S12 Pro\*](/go/4gGnuZ3)** does that for about half the money. The three barebones are the better machines on paper, and the wrong purchase this month unless you already have DDR5 SO-DIMMs in a drawer.
+
+## Why the Barebones Are Expensive Right Now
+
+A NUC was traditionally sold as a kit: you bought the box and added your own memory and SSD. That made sense while memory was cheap. On 21 December 2026 it looked like this on amazon.de:
+
+| Part                                                                          | Price that day |
+| ----------------------------------------------------------------------------- | -------------- |
+| [Crucial 32GB kit (2x16GB) DDR5-5600 SO-DIMM\*](/go/crucial-ddr5-sodimm-32gb) | about €600     |
+| Crucial 32GB kit (2x16GB) DDR5-4800 SO-DIMM, one unit left                    | about €537     |
+| [Crucial 32GB kit (2x16GB) DDR4-3200 SO-DIMM\*](/go/crucial-ddr4-sodimm-32gb) | about €282     |
+| A 1TB PCIe 4.0 NVMe SSD from Samsung                                          | about €169     |
+
+Add that to the three barebones and you get the price of a machine you can install Proxmox on:
+
+| Model                | Barebone | + 32GB DDR5 kit | + 1TB NVMe | Ready to run |
+| -------------------- | -------- | --------------- | ---------- | ------------ |
+| ASUS NUC 15 Pro kit  | €405     | €600            | €169       | about €1,175 |
+| Minisforum MS-01     | €499     | €600            | €169       | about €1,270 |
+| Minisforum UM890 Pro | €499     | €600            | €169       | about €1,270 |
+| GMKtec M5 Ultra      | €660     | included (16GB) | included   | about €660   |
+| Beelink S12 Pro      | €349     | included (16GB) | included   | about €350   |
+
+The comparison is not like for like: the barebone rows have 32GB, the two prebuilt boxes have 16GB. Taking the M5 Ultra to 32GB with the DDR4 kit above adds about €282 and replaces its two 8GB modules, which puts it near €940. That is still about €230 below the cheapest barebone build, on a platform that uses the cheaper memory generation.
+
+I can only show the listing prices of one day, not explain the memory market. The practical consequence is simple: in a month like this one, the memory decides the total, not the box. Check the kit price before you order a barebone, and if you still have DDR5 SO-DIMMs from a laptop upgrade, the calculation flips in favour of the barebones.
+
+## What a NUC Was Good At
+
+To pick a replacement you have to know what you are replacing. Four things made the NUC the default homelab box for years:
+
+**An Intel network card.** The NUC 13 Pro uses an Intel i226-V controller, and ASUS lists the I226-V for the NUC 15 Pro as well (I226-LM on the vPro models). Intel NICs run on the in-kernel `igc` driver, which matters as soon as you bridge VLANs in Proxmox.
+
+**Two memory slots.** NUC Pro models take SO-DIMMs you can replace. A lot of cheap mini PCs solder the memory.
+
+**Remote management on some models.** The vPro SKUs have Intel AMT, so you can reach the console when the operating system is down. The non-vPro SKUs don't.
+
+**A vendor that documents the thing.** Spec sheets, BIOS updates, a list of supported operating systems. ASUS lists Ubuntu 24.04 LTS and Red Hat Enterprise Linux as supported on the NUC 15 Pro next to Windows 11.
+
+What the NUC was never good at: more than one network port, and price.
+
+## Individual Reviews
+
+### 1. GMKtec M5 Ultra: Best NUC Replacement Overall
+
+Ryzen 7 7730U · 16GB DDR4 · 1TB NVMe · about €660
+
+The [M5 Ultra\*](/go/4gN53Sv) gives you two things a NUC Pro doesn't have at this price: a second 2.5GbE port and memory in the box. The linked listing is the 16GB/1TB set with two 8GB DDR4 modules in two SO-DIMM slots, and the platform goes to 64GB. Two network ports mean separate uplinks for management and VM traffic, or a WAN and a LAN side if the box ends up as an [OPNsense firewall](/blog/ubiquiti-unifi-alternatives-2026/).
+
+What it lacks compared with a NUC: the listing does not name the network controller, so I can't tell you whether you get Intel or Realtek ports, and there is no remote management of any kind. If you need to reach the console of a dead host, plan a PiKVM or a smart plug.
+
+The 7730U is a Zen 3 chip with 8 cores and 16 threads. For a host that runs services rather than compiling all day, core count and memory ceiling matter more than the CPU generation.
+
+**Pros:**
+- Runs out of the box: 16GB and a 1TB SSD included
+- Two 2.5GbE ports
+- Two SO-DIMM slots, 64GB maximum, on the cheaper DDR4 generation
+- Second M.2 slot
+
+**Cons:**
+- Network controller not named in the listing
+- No vPro, no out-of-band management
+- 16GB is tight for many VMs, and the upgrade replaces both modules
+- Listed more than €100 higher than at my November check
+
+### 2. Beelink S12 Pro: Low-Power NUC Replacement
+
+Intel N100 · 16GB DDR4 · 500GB SSD · about €350
+
+Many NUCs in homelabs were the small Celeron and Pentium models that ran Pi-hole, Home Assistant and a handful of containers. The [S12 Pro\*](/go/4gGnuZ3) is the replacement for that job. The Intel N100 is a 6W-TDP chip with four efficiency cores, the box ships with 16GB and a 500GB SSD, and there is a 2.5" SATA bay for a second drive.
+
+Its limits are firm. 16GB is the N100's official maximum, so this box never grows. It has a single network port, and as noted above, Beelink's spec said 1GbE while the listing says 2.5GbE, so plan around 1GbE. It is not a replacement for a NUC Pro with 64GB.
+
+**Pros:**
+- Cheapest box here that boots on arrival
+- 6W-TDP processor for a machine that runs 24/7
+- 2.5" SATA bay next to the M.2 slot
+
+**Cons:**
+- 16GB is the ceiling
+- One network port, speed unclear
+- Four cores without hyper-threading
+
+### 3. ASUS NUC 15 Pro Kit: Staying with the NUC
+
+Core Ultra 5 225H · barebone · about €405 without RAM and SSD
+
+If what you want is a NUC, you can still buy one. The linked listing is the [NUC 15 Pro Tall Kit RNUC15CRHU500002\*](/go/asus-nuc-15-pro-kit) with a Core Ultra 5 225H, sold without memory, SSD or operating system. Per ASUS' spec page it takes two DDR5 SO-DIMMs up to 96GB (2x 48GB), has an M.2 2280 slot and a short M.2 2242 slot, two Thunderbolt 4 ports, and an Intel I226-V 2.5GbE port. The 225H model is not a vPro SKU; ASUS lists vPro for the Core Ultra 5 235H and Core Ultra 7 265H variants, so check the exact model number if you want AMT.
+
+This is the pick with the best documentation and the Intel NIC, and at €405 the box itself is the cheapest of the three barebones. The memory bill is the problem, not the NUC.
+
+**Pros:**
+- A real NUC, with ASUS' spec sheet and OS support list
+- Intel I226-V 2.5GbE
+- Two SO-DIMM slots up to 96GB, two M.2 slots
+- Two Thunderbolt 4 ports
+
+**Cons:**
+- Barebone: about €1,175 with 32GB and a 1TB SSD at December prices
+- One network port
+- No vPro on this SKU
+- The second M.2 slot is the short 2242 size
+
+### 4. Minisforum MS-01: Networking and Expansion
+
+Core i5-12600H · barebone · about €500 without RAM and SSD
+
+The [MS-01\*](/go/minisforum-ms-01) is what many people wished the NUC had become. Per the listing it has two 10Gbit SFP+ ports and two 2.5GbE ports on Intel I226-LM and I226-V controllers, room for up to three NVMe SSDs (one of them U.2 with the included adapter), a PCIe 4.0 x16 slot, two USB4 ports and vPro support. The i5-12600H has 12 cores and 16 threads, four of them performance cores. The listing's spec table gives two DDR5 SO-DIMM slots and a 96GB maximum.
+
+For a homelab that means: a Proxmox node with a storage network on 10Gbit, three drives for a ZFS mirror plus a boot disk, and a slot for another network card. No NUC offers that. It is also larger and heavier than a NUC (the listing says 1.42kg), so it is a small workstation, not a box you tape behind a monitor.
+
+Make sure you order the right listing. The same product name covers the i5 barebone linked here, an i9 barebone and sets with 32GB and 1TB that cost more than twice as much.
+
+**Pros:**
+- Two 10G SFP+ and two Intel 2.5GbE ports
+- Up to three NVMe SSDs, U.2 adapter included
+- PCIe x16 slot for a NIC or HBA
+- vPro for out-of-band management
+
+**Cons:**
+- Barebone: about €1,270 with 32GB and a 1TB SSD at December prices
+- 12th-generation Intel CPU, the oldest platform in this list
+- Bigger and heavier than a NUC
+- Several near-identical listings, easy to order the wrong one
+
+### 5. Minisforum UM890 Pro: Most CPU per Euro on AMD
+
+Ryzen 9 8945HS · barebone · about €500 without RAM and SSD
+
+The [UM890 Pro\*](/go/minisforum-um890-pro) is the AMD answer to the NUC Pro. Per Minisforum's spec sheet it has a Ryzen 9 8945HS with 8 cores and 16 threads, two DDR5 SO-DIMM slots up to 96GB, two M.2 2280 PCIe 4.0 slots, two 2.5GbE ports, two USB4 ports and an OCuLink port. The listing notes that units ship with either the 8945HS or the PRO 8945HS depending on availability.
+
+Two full-length M.2 slots and two network ports are what set it apart from the NUC 15 Pro. What it doesn't have is an Intel NIC by name (Minisforum's page says "2.5G RJ45" without a controller) or AMT.
+
+**Pros:**
+- Ryzen 9 with 8 cores / 16 threads
+- Two 2.5GbE ports, two full-length M.2 slots
+- Two SO-DIMM slots up to 96GB
+- OCuLink for an external PCIe device
+
+**Cons:**
+- Barebone: about €1,270 with 32GB and a 1TB SSD at December prices
+- Network controller not named by the vendor
+- No out-of-band management
+- CPU model varies between 8945HS and PRO 8945HS
+
+## Head-to-Head: Which One Replaces Which NUC Strength
+
+| What you valued in the NUC      | Closest replacement               | Why                                                       |
+| ------------------------------- | --------------------------------- | --------------------------------------------------------- |
+| It just worked out of the box   | GMKtec M5 Ultra, Beelink S12 Pro  | The only two here that ship with memory and SSD           |
+| Intel NIC with the `igc` driver | ASUS NUC 15 Pro, Minisforum MS-01 | I226-V and I226-LM named in the spec                      |
+| vPro / AMT remote console       | Minisforum MS-01                  | vPro on the linked i5 model; on the NUC only on vPro SKUs |
+| Small and quiet on a shelf      | Beelink S12 Pro                   | 6W-TDP chip; I have not measured noise on any of them     |
+| Room to grow past 64GB          | NUC 15 Pro, MS-01, UM890 Pro      | 96GB maximum each                                         |
+| More than one network port      | M5 Ultra, UM890 Pro, MS-01        | Two ports, and four on the MS-01                          |
+| Lowest total price              | Beelink S12 Pro                   | About €350, nothing to add                                |
+
+## What About a Used Business Mini PC?
+
+The other common NUC alternative is a used 1-litre business PC: Lenovo ThinkCentre Tiny, Dell OptiPlex Micro, HP EliteDesk Mini. They are built for offices, most have an Intel NIC and socketed memory, and refurbished units often come with RAM and SSD installed, which is worth more than usual at the moment. I don't link any here because every offer is a different configuration from a different seller, and I can't verify a listing that changes weekly. If you go that way, check three things in the offer: the exact CPU model, the installed memory type and size, and whether the power supply is included.
+
+## Frequently Asked Questions
+
+### Is the Intel NUC Discontinued?
+
+Intel no longer builds NUCs, but the product line continues under ASUS. The NUC 15 Pro in this guide is an ASUS product with an ASUS spec sheet and ASUS support. If you see "Intel NUC 13 Pro" on a listing today, that is older stock of a model from the Intel era.
+
+### What Is the Best Intel NUC Alternative for Proxmox?
+
+At December 2026 prices, the GMKtec M5 Ultra: two network ports, 64GB maximum and no memory to buy on day one. If you already own DDR5 SO-DIMMs, the Minisforum MS-01 is the stronger Proxmox node because of its 10Gbit ports, three NVMe slots and vPro. All five are standard x86 machines; I have not installed Proxmox on any of them myself.
+
+### Is a Barebone Mini PC Still Worth It?
+
+It depends on the memory price on the day you buy. On 21 December 2026 a 32GB DDR5 SO-DIMM kit cost about €600 on amazon.de, more than any of the three barebones. With memory you already own, a barebone is the cheapest way to a 96GB-capable box. Without it, a prebuilt box is cheaper this month.
+
+### Do I Need vPro in a Homelab?
+
+Only if the machine sits somewhere you can't easily walk to, or if you want to reinstall the operating system remotely. For a box on your desk, a monitor cable does the same job. Among these five, the linked MS-01 lists vPro support; the linked NUC 15 Pro SKU does not have it.
+
+### NUC or Raspberry Pi 5?
+
+Different jobs. A Pi 5 is fine for DNS, a reverse proxy or Home Assistant, and I run two Raspberry Pi 4Bs for exactly the DNS part. It does not run Proxmox VE, and some container images are x86-only. For a low-power x86 box in the same role, the S12 Pro is the closer NUC replacement. The [Raspberry Pi 5 alternatives guide](/blog/raspberry-pi-5-alternatives-2026/) covers the boards in between.
+
+## Conclusion
+
+The NUC did not disappear, it changed owner, and the NUC 15 Pro is a sensible machine. What changed for buyers is the price of filling a barebone. At the prices I saw on 21 December 2026, the two alternatives that ship with memory are the ones to buy: the [GMKtec M5 Ultra\*](/go/4gN53Sv) if you need two network ports and a path to 64GB, the [Beelink S12 Pro\*](/go/4gGnuZ3) if a small NUC was all you ever needed. If you have DDR5 SO-DIMMs already, the [Minisforum MS-01\*](/go/minisforum-ms-01) is the most capable homelab node of the five, and the [ASUS NUC 15 Pro\*](/go/asus-nuc-15-pro-kit) is the one with the best paperwork.
+
+For the wider field including the Beelink SER5 MAX and the Intel NUC 13 Pro, see [the best mini PC for a homelab](/blog/best-mini-pc-homelab-2026/). For the order in which to buy router, host and storage, see [how to plan homelab hardware role by role](/blog/homelab-hardware-guide-2026/).

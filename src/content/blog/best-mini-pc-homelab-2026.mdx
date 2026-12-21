@@ -3,7 +3,7 @@ title: "Best Mini PC for Homelab 2026"
 seoTitle: "Best Mini PC for Homelab 2026: 4 Picks for Proxmox and k3s"
 description: "The Beelink S12 Pro (Intel N100) is the best mini PC for most homelabs in 2026. Compared by spec with two Ryzen 7 boxes and an Intel NUC for Proxmox, k3s and always-on home server use."
 date: "2026-07-25"
-updated: "2026-11-12"
+updated: "2026-12-21"
 tags: ["Hardware", "Homelab", "Review"]
 ---
 
@@ -20,13 +20,24 @@ The same criteria apply whether the box ends up as a homelab node or as an alway
 | Best For                     | Model (CPU, RAM)                                       | Price (approx.) |
 | ---------------------------- | ------------------------------------------------------ | --------------- |
 | Best Overall                 | [Beelink S12 Pro*](/go/4gGnuZ3) (Intel N100, 16GB)     | €350‑370        |
-| Best Performance             | [Beelink SER5 MAX*](/go/4yvrdiy) (Ryzen 7 7735U, 16GB) | €450‑480        |
-| Best for Dual NIC + Upgrades | [GMKtec M5 Ultra*](/go/4gN53Sv) (Ryzen 7 7730U, 16GB)  | €520‑550        |
+| Best Performance             | [Beelink SER5 MAX*](/go/4yvrdiy) (Ryzen 7 7735U, 16GB) | €560‑580        |
+| Best for Dual NIC + Upgrades | [GMKtec M5 Ultra*](/go/4gN53Sv) (Ryzen 7 7730U, 16GB)  | €650‑670        |
 | Best Build Quality           | [Intel NUC 13 Pro*](/go/4yvKX5s) (i5-1340P, 16GB)      | €780‑820        |
 
-Amazon prices for mini PCs move constantly and vary by seller, so treat these as bands rather than exact figures and check the listing for the current price. Every link here goes to a specific verified configuration: the memory and storage in the table are what that listing ships, not a minimum you have to upgrade to.
+Amazon prices for mini PCs move constantly and vary by seller, so treat these as bands rather than exact figures and check the listing for the current price. I last checked all four listings on amazon.de on 21 December 2026: each was in stock, and the two Ryzen boxes were listed roughly €110 higher than at the November check, while the N100 and the NUC had not moved. Memory is the part that got expensive: a 2x16GB DDR4 SO-DIMM kit, the upgrade I suggest below for the M5 Ultra, was listed at about €280 that day ([Crucial 32GB kit*](/go/crucial-ddr4-sodimm-32gb)), so price that in before you plan on upgrading later. Every link here goes to a specific verified configuration: the memory and storage in the table are what that listing ships, not a minimum you have to upgrade to.
 
 If you want the short version: the **[Beelink S12 Pro*](/go/4gGnuZ3)** is the best all-rounder for a homelab that needs to run Proxmox, containers, or lightweight VMs 24/7. If you need two 2.5GbE ports and a memory path to 64GB, the **[GMKtec M5 Ultra*](/go/4gN53Sv)** is the flexible choice. It ships with 16GB, so budget for a 2x16GB kit if you want 32GB from day one.
+
+### Pick by job
+
+| If the box is for...                             | Take                             | Why                                                             |
+| ------------------------------------------------ | -------------------------------- | --------------------------------------------------------------- |
+| A single Proxmox node, a few VMs and containers  | [Beelink S12 Pro*](/go/4gGnuZ3)  | Lowest idle draw here, 16GB in the box, but 16GB is the ceiling |
+| A home server: file shares, backups, a few apps  | [Beelink S12 Pro*](/go/4gGnuZ3)  | Runs 24/7 on a 6W-TDP chip, 2.5" SATA bay for a second drive    |
+| Proxmox with more than 16GB, or separate uplinks | [GMKtec M5 Ultra*](/go/4gN53Sv)  | Two SO-DIMM slots to 64GB, two 2.5GbE ports                     |
+| A router or OPNsense box                         | [GMKtec M5 Ultra*](/go/4gN53Sv)  | The only one with two network ports                             |
+| Builds, CI runners, many containers on 16GB      | [Beelink SER5 MAX*](/go/4yvrdiy) | 8 cores / 16 threads, but soldered memory                       |
+| An Intel NUC without the NUC price               | [GMKtec M5 Ultra*](/go/4gN53Sv)  | Same 64GB ceiling, a second NIC, about €140 less than the NUC   |
 
 <em>Note on this list: an earlier version recommended the Beelink EQ12, Beelink SER5 Pro, and GMKtec NucBox K6. I checked each product page on amazon.de in September 2026 and none of those three are sold on the German marketplace any more. The EQ12's listing is gone entirely, and there is no SER5 Pro with a 5625U. I would rather point you at hardware you can buy than keep recommending discontinued models, so the picks below are all currently listed on amazon.de. The trade-off is that the entry-level tier now starts around €350 rather than €155 to €190. The N100 did not get more expensive; the cheap listings disappeared.</em>
 
@@ -75,7 +86,7 @@ Memory is a single DDR4 SO-DIMM, so it is replaceable, but 16GB is already the N
 
 ### 2. [Beelink SER5 MAX*](/go/4yvrdiy): Best Performance
 
-Ryzen 7 7735U · 16GB LPDDR5 · 500GB NVMe · €450-480
+Ryzen 7 7735U · 16GB LPDDR5 · 500GB NVMe · €560-580
 
 The SER5 MAX is the performance pick. The Ryzen 7 7735U gives you 8 cores / 16 threads, which is roughly 3x the multi-threaded throughput of the N100. For containerized workloads such as building Docker images, running Kubernetes operators, or hosting development databases, those extra cores mean faster builds and lower latency.
 
@@ -99,7 +110,7 @@ Two things to know before you commit. First, the 16GB here is **LPDDR5 soldered 
 
 ### 3. [GMKtec M5 Ultra*](/go/4gN53Sv): Best for Dual NIC + Upgrades
 
-Ryzen 7 7730U · 16GB DDR4 · 1TB NVMe · €520-550
+Ryzen 7 7730U · 16GB DDR4 · 1TB NVMe · €650-670
 
 If you need two NICs and a memory path in a small box, the M5 Ultra is the answer. The linked listing is the 16GB/1TB set: dual-channel DDR4 (2x8GB) and a 1TB PCIe SSD, with two SO-DIMM slots that take it to 64GB. 16GB is enough for Proxmox with a few VMs or a small k3s cluster; add a 2x16GB kit if you want 32GB for local LLM inference or heavier VM stacks. Check the listing's set name before ordering. At the time of writing it said `16+1TB`, even though the page's spec table also shows a conflicting 32GB RAM field.
 
@@ -173,8 +184,8 @@ Be aware of two things. First, the 16GB is a preinstalled DDR4 SO-DIMM kit, not 
 | Model            | WiFi    | Idle Power | Price band |
 | ---------------- | ------- | ---------- | ---------- |
 | Beelink S12 Pro  | WiFi 6  | ~7‑9W      | €350‑370   |
-| Beelink SER5 MAX | WiFi 6  | ~15‑20W    | €450‑480   |
-| GMKtec M5 Ultra  | WiFi 6E | ~15‑20W    | €520‑550   |
+| Beelink SER5 MAX | WiFi 6  | ~15‑20W    | €560‑580   |
+| GMKtec M5 Ultra  | WiFi 6E | ~15‑20W    | €650‑670   |
 | Intel NUC 13 Pro | WiFi 6E | ~12‑15W    | €780‑820   |
 
 <em>This list is now four picks rather than five. The previous fifth entry, a budget Beelink S12 Pro at ~€155, pointed at a listing that is now out of stock, and the S12 Pro has moved up to the "Best Overall" slot after the EQ12 disappeared. I would rather list four honest recommendations than pad the list with a product I cannot confirm is purchasable.</em>
@@ -217,9 +228,17 @@ Multiple cheaper ones, almost always. One box is a single point of failure no ma
 
 For a single Proxmox node, the Beelink S12 Pro is enough if 16GB covers your VMs. If you need more than 16GB or separate uplinks, the GMKtec M5 Ultra is the pick: two 2.5GbE ports and two SO-DIMM slots up to 64GB. All four install Proxmox VE. The Intel NUC 13 Pro has the smoothest experience thanks to the Intel i226-V NIC and full kernel support. Budget boxes with Realtek 2.5GbE NICs work fine with Proxmox but may need Realtek's own `r8125` driver instead of the kernel's `r8169` under heavy bridged traffic. The Ryzen platforms (Beelink, GMKtec) use standard x86 chipsets that the Proxmox kernel supports. As said at the top, I have not tested these four units myself; my own Proxmox host is a Ryzen 7 5825U mini PC.
 
+### Which Mini PC Is Best for a Home Server?
+
+For a home server that holds file shares, takes backups and runs a handful of containers, the Beelink S12 Pro is the pick. That job is mostly idle time, so the N100's low draw matters more than core count, and the 2.5" SATA bay takes a second drive for data next to the system SSD. Its limits are the 16GB ceiling and the single network port. One internal data drive is not a backup, though: if the server holds the only copy of anything, add a second device, and if you need more than one data disk, a [NAS](/blog/best-nas-home-backup-2026/) is the better tool than a mini PC with USB enclosures.
+
+### Which Mini PC Uses the Least Power for 24/7 Use?
+
+The Beelink S12 Pro, because of the Intel N100: a 6W-TDP chip with four efficiency cores and no performance cores to keep warm. The three other boxes use 15W- and 28W-class processors. I have not measured any of them at the wall, so the idle figures in the comparison table are estimates for these platform classes, not my readings. The arithmetic is the same either way: every watt of difference is 8.76 kWh a year, so a 10W gap costs about €30 a year at €0.35/kWh.
+
 ### What Is a Good Intel NUC Alternative in 2026?
 
-The NUC line still exists, but ASUS now builds it, and the NUC 13 Pro is the most expensive box here at €780-820. If you want what the NUC offers for less money, the GMKtec M5 Ultra matches its 64GB memory ceiling and adds a second 2.5GbE port for €520-550. For lighter loads, the Beelink S12 Pro covers Proxmox and containers at €350-370, capped at 16GB. What the cheaper boxes do not give you is the NUC's Intel i226-V NIC and its build quality, which is what the premium pays for.
+The NUC line still exists, but ASUS now builds it, and the NUC 13 Pro is the most expensive box here at €780-820. If you want what the NUC offers for less money, the GMKtec M5 Ultra matches its 64GB memory ceiling and adds a second 2.5GbE port for €650-670. For lighter loads, the Beelink S12 Pro covers Proxmox and containers at €350-370, capped at 16GB. What the cheaper boxes do not give you is the NUC's Intel i226-V NIC and its build quality, which is what the premium pays for.
 
 ### What About the Raspberry Pi 5 as a Homelab Node?
 
@@ -227,7 +246,7 @@ The Raspberry Pi is a legitimate homelab option for lightweight, low-power roles
 
 ## Conclusion
 
-The mini PC market for homelab use in 2026 is good, but the entry tier has thinned out. When this guide first ran, the cheapest N100 listings it named on amazon.de sat around €155 to €190. Those listings are gone, and the cheapest N100 I can currently confirm sits around €350, roughly double. The hardware did not get worse or more expensive to make; the cheap marketplace listings disappeared. Budget accordingly, and check the current price before buying, because the gap between a €350 N100 and a €520 Ryzen 7 (before any RAM upgrade) is the real decision you are making.
+The mini PC market for homelab use in 2026 is good, but the entry tier has thinned out. When this guide first ran, the cheapest N100 listings it named on amazon.de sat around €155 to €190. Those listings are gone, and the cheapest N100 I can currently confirm sits around €350, roughly double. The hardware did not get worse or more expensive to make; the cheap marketplace listings disappeared. Budget accordingly, and check the current price before buying, because the gap between a €350 N100 and a Ryzen 7 at €570 to €660 (before any RAM upgrade) is the real decision you are making.
 
 For my money, the Beelink S12 Pro is the default answer: single-digit idle watts for a box that runs 24/7, and enough N100 headroom for Proxmox, containers, and light VMs. If you need the second NIC or a box that can grow to 64GB, the GMKtec M5 Ultra is the pick. Budget for the RAM kit.
 
