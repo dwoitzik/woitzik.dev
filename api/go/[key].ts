@@ -14,7 +14,7 @@ const ASINS: Record<string, string> = {
   "4aUt06I": "B0BLTG7TN6",
   "4aUtkCs": "1098119061",
   "4bnvY3K": "B0B12S22WV",
-  "4bv3yF1": "B0GHY46K1B",
+  "4bv3yF1": "B0DM1ZY7FN", // BMAX B5A Pro, Ryzen 7 5825U, 16GB/512GB. Was B0GHY46K1B, which turned into a Ryzen 7 8745HS model and was unavailable on 2026-12-21.
   "4f2yuid": "B09P1KD19W",
   "4f3kTar": "3747510094",
   "4f4RHQf": "1942788290",
@@ -218,7 +218,6 @@ const VERIFIED: Record<string, Set<string>> = {
     "B0FB2XPTKC",
     "B0FB7KQLR1",
     "B0FNM2KG6R",
-    "B0GHY46K1B",
   ]),
   "amazon.pl": new Set([
     "1098119061",
