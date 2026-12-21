@@ -81,7 +81,7 @@
       "private_cluster_enabled with no public FQDN at all",
       "Forced tunneling via userDefinedRouting, no default outbound path",
       "Private-endpoint-only ACR (Premium) and Key Vault, kubelet identity RBAC only",
-      "Zero-Trust node subnet NSG, DINE-policy-safe Private DNS Zones",
+      "User-assigned cluster identity, DINE-policy-safe Private DNS Zones, opt-in logging",
       "Full source code, no lock-in"
     ],
     "available": true

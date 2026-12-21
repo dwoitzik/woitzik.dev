@@ -3,7 +3,7 @@ title: "Private AKS on Azure: No Public API Server, No Public Node IPs, No Defau
 seoTitle: "Private AKS on Azure with Terraform: No Public Endpoints"
 description: "Private AKS with private_cluster_enabled, node egress forced through Azure Firewall via a Route Table, and private-endpoint-only ACR and Key Vault."
 date: "2026-09-07"
-updated: "2026-11-25"
+updated: "2026-12-21"
 tags: ["Azure", "Terraform", "Kubernetes", "Zero-Trust"]
 ---
 
@@ -13,7 +13,7 @@ import ProductCTA from "@components/ProductCTA.astro";
 
 Run `az aks create` with the defaults and you get a public API server FQDN, a Standard Load Balancer that gives every node a direct outbound path to the internet, and local accounts enabled, so an admin kubeconfig works from anywhere the API server is reachable. None of that is a bug. It's the fast path, and for a demo cluster it's fine.
 
-For a cluster inside a governed Hub & Spoke, those are three separate audit findings. This is the Terraform that closes them: a private API server, forced-tunneled egress through a firewall you already control, and private-endpoint-only ACR and Key Vault.
+For a cluster inside a governed Hub & Spoke, those are three separate audit findings. This is the Terraform that closes the first two and leaves the third open: a private API server, forced-tunneled egress through a firewall you already control, and private-endpoint-only ACR and Key Vault. Local accounts stay enabled until you add Entra ID integration yourself.
 
 **[Get the base template free on GitHub](https://github.com/dwoitzik/terraform-azurerm-private-aks)**
 
@@ -30,7 +30,7 @@ For a cluster inside a governed Hub & Spoke, those are three separate audit find
                          │                       │
               ┌──────────┴──────────┐  ┌─────────┴──────────┐
               │  snet-aks-nodes     │  │ snet-private-       │
-              │  (default-deny NSG) │  │ endpoints            │
+              │  (NSG, Azure rules) │  │ endpoints            │
               │                     │  │  - ACR (Premium)     │
               │  Private AKS        │  │  - Key Vault         │
               │  (no public FQDN)   │  │                      │
@@ -50,8 +50,13 @@ resource "azurerm_kubernetes_cluster" "this" {
 
   network_profile {
     network_plugin = "azure"
-    network_policy = "azure"
+    network_policy = var.network_policy # "azure" by default
     outbound_type  = "userDefinedRouting"
+  }
+
+  identity {
+    type         = "UserAssigned"
+    identity_ids = [azurerm_user_assigned_identity.aks.id]
   }
 }
 ```
@@ -59,6 +64,8 @@ resource "azurerm_kubernetes_cluster" "this" {
 `private_cluster_public_fqdn_enabled = false` is the setting people miss. A private cluster created with `az aks create --enable-private-cluster` and no `--disable-public-fqdn` still gets a public DNS record for the API server that resolves to its private IP. The azurerm provider already defaults this argument to `false`; I set it explicitly so the intent survives a copy into other tooling. Nobody outside can connect to it, but it advertises the cluster and leaks internal addressing for no benefit. With the public FQDN disabled, the only name left is the private one, resolvable only through the Private DNS Zone.
 
 The cluster needs its own Private DNS Zone for the API server (`privatelink.<region>.azmk8s.io`), linked to the VNet. It uses the same DINE-policy-safe `lifecycle.ignore_changes` pattern as the [Hub & Spoke module's](/blog/azure-terraform-hub-spoke-zero-trust/) centralized zones, because Azure Policy tagging fights this resource too.
+
+**Update (2026-12-21):** Up to v0.2.0 the template could not create this cluster, and two things in it were wrong. First, it used a system-assigned identity together with the custom Private DNS Zone. AKS needs a user-assigned identity (or a service principal) for that combination, and the azurerm provider stops the apply with "a user assigned identity or a service principal must be used when using a custom private dns zone". `terraform validate` and the CI checks never saw it, because the check runs at apply time and I had never applied the template against a subscription. Since v0.3.0 the module creates a user-assigned identity and gives it `Private DNS Zone Contributor` on the zone and `Network Contributor` on the VNet and the route table before the cluster is created. Second, the node subnet NSG carried a `DenyAllInbound` rule at priority 4096. NSG rules also apply to traffic inside a subnet, so that rule blocked node-to-node and pod-to-pod traffic, and Microsoft states that [blocking internal subnet traffic with NSGs is not supported](https://learn.microsoft.com/azure/aks/outbound-rules-control-egress) for AKS. The rule is gone; the NSG keeps Azure's default rules, which deny inbound traffic from the internet and allow traffic inside the virtual network. v0.3.0 also adds opt-in diagnostic settings (`log_analytics_workspace_id`). The template is still validated only, not deployed.
 
 ## Step 2: `userDefinedRouting`, the Setting That Matters Most
 
@@ -110,7 +117,7 @@ The kubelet identity, which is the identity that pulls images (not the cluster's
 
 ## What This Doesn't Do
 
-It's a starting cluster, not a finished platform. There's no Entra ID integration for `kubectl` auth (add `azure_active_directory_role_based_access_control` yourself), no multi-pool topology, and no cluster autoscaler wiring. `sku_tier` defaults to `Free`, which has no uptime SLA; set `Standard` for production. It also assumes you already have a firewall whose private IP you can hand it. If you don't, pair it with the [Azure Firewall Forced Tunneling module](https://github.com/dwoitzik/terraform-azurerm-firewall-forced-tunneling).
+It's a starting cluster, not a finished platform, and it has never been applied against a real subscription: it is checked with `terraform validate`, TFLint and Checkov and against the provider source and Microsoft's documentation. The node subnet is not segmented by an NSG; restrict pod traffic with Kubernetes network policies, and note that the default engine (`network_policy = "azure"`) is supported on Linux nodes only until 2028-09-30. There's no Entra ID integration for `kubectl` auth (add `azure_active_directory_role_based_access_control` yourself), no multi-pool topology, and no cluster autoscaler wiring. `sku_tier` defaults to `Free`, which has no uptime SLA; set `Standard` for production. It also assumes you already have a firewall whose private IP you can hand it. If you don't, pair it with the [Azure Firewall Forced Tunneling module](https://github.com/dwoitzik/terraform-azurerm-firewall-forced-tunneling).
 
 For running production Kubernetes past the "it deployed" stage, with the workflows and failure modes a getting-started guide skips, [GitOps and Kubernetes\*](/go/gitops-kubernetes-book) is the reference I kept open while building this.
 
