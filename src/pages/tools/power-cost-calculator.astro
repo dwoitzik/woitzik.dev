@@ -1,0 +1,642 @@
+---
+import ToolLayout from "@components/ToolLayout.astro";
+import AffiliateLink from "@components/AffiliateLink.astro";
+
+// One watt drawn around the clock is 24 h x 365 d = 8,760 Wh = 8.76 kWh a
+// year. Everything on this page is that multiplication plus a price.
+const DAYS_PER_YEAR = 365;
+
+const DEFAULTS = {
+  watts: 10,
+  hours: 24,
+  count: 1,
+  price: 0.35,
+  oldWatts: 60,
+  purchase: 350,
+};
+
+const CURRENCIES = [
+  { code: "EUR", label: "EUR (€)" },
+  { code: "USD", label: "USD ($)" },
+  { code: "GBP", label: "GBP (£)" },
+  { code: "CHF", label: "CHF" },
+];
+
+function energyCost(
+  watts: number,
+  hoursPerDay: number,
+  count: number,
+  pricePerKwh: number,
+) {
+  const kwhDay = (watts * hoursPerDay * count) / 1000;
+  const kwhYear = kwhDay * DAYS_PER_YEAR;
+  const costYear = kwhYear * pricePerKwh;
+  return { kwhDay, kwhYear, costMonth: costYear / 12, costYear };
+}
+
+// Years until a purchase is paid back by the power it saves. `null` means the
+// replacement saves nothing, so there is no payback at all.
+function paybackYears(purchase: number, savingPerYear: number): number | null {
+  if (!(savingPerYear > 0)) return null;
+  return purchase / savingPerYear;
+}
+
+const num = (value: number, digits = 2) =>
+  new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits }).format(
+    value,
+  );
+
+const money = (value: number, currency: string) =>
+  new Intl.NumberFormat("en-GB", {
+    style: "currency",
+    currency,
+    maximumFractionDigits: 2,
+  }).format(value);
+
+const initial = energyCost(
+  DEFAULTS.watts,
+  DEFAULTS.hours,
+  DEFAULTS.count,
+  DEFAULTS.price,
+);
+const initialOld = energyCost(
+  DEFAULTS.oldWatts,
+  DEFAULTS.hours,
+  DEFAULTS.count,
+  DEFAULTS.price,
+);
+const initialSaving = initialOld.costYear - initial.costYear;
+const initialPayback = paybackYears(DEFAULTS.purchase, initialSaving);
+
+const REFERENCE_WATTS = [3, 5, 10, 15, 25, 40, 60, 100, 150, 250];
+const REFERENCE_PRICES = [0.25, 0.3, 0.35, 0.4];
+
+const faqs = [
+  {
+    q: "How much does 1 watt cost per year when it runs 24/7?",
+    a: "One watt drawn around the clock is 8.76 kWh a year (1 W x 24 h x 365 days / 1000). Multiply by your price per kWh: at 0.35 per kWh that is about 3.07 a year for every watt. A 10 W machine therefore costs about 30.66 a year and a 60 W machine about 183.96.",
+  },
+  {
+    q: "Which wattage should I enter?",
+    a: "The average draw at the wall, not the power supply rating and not the CPU's TDP. A 65 W power brick on a mini PC that idles most of the day says nothing about what it draws. The reliable number comes from a plug-in energy meter or a smart plug with metering, read over a full day so that idle time and load are both in it. If you only have a vendor idle figure, treat the result as a lower bound.",
+  },
+  {
+    q: "Is it worth replacing an old server with a mini PC to save power?",
+    a: "It depends on the gap in watts and on your electricity price. The comparison block divides the purchase price by the yearly saving. Replacing a 60 W machine with a 10 W one saves 438 kWh a year, about 153 at 0.35 per kWh, so a 350 purchase is paid back after roughly 2.3 years. With a 20 W gap the same purchase takes almost 6 years, and the old machine is the cheaper choice for a long time.",
+  },
+  {
+    q: "Does the calculator include the power supply's losses?",
+    a: "Only if your wattage does. A measurement at the wall socket already contains the losses of the power supply. A value reported by the board or by software, for example from RAPL or a BMC, does not, and the real draw at the wall is higher.",
+  },
+  {
+    q: "Why does my bill differ from the result?",
+    a: "The result is energy times price. A real tariff usually has a fixed monthly base fee on top, and the draw of a server moves with its load. Use the working price per kWh from your contract and a measured average, and the yearly figure will be close.",
+  },
+];
+
+const related = [
+  { href: "/tools/", label: "All tools" },
+  {
+    href: "/blog/best-mini-pc-homelab-2026/",
+    label: "Best mini PCs for a homelab in 2026",
+  },
+  {
+    href: "/blog/raspberry-pi-5-alternatives-2026/",
+    label: "Raspberry Pi 5 alternatives for low-power edge roles",
+  },
+  {
+    href: "/blog/best-nas-home-backup-2026/",
+    label: "Best NAS for home backup in 2026",
+  },
+  {
+    href: "/tools/raid-calculator/",
+    label: "RAID calculator for the drives in that NAS",
+  },
+];
+---
+
+<ToolLayout
+  title="Power Cost Calculator: What a Server Costs to Run 24/7"
+  path="/tools/power-cost-calculator/"
+  description="Free electricity cost calculator for homelab servers, mini PCs and NAS: kWh and cost per day, month and year from watts, hours and your price per kWh, plus payback time for a more efficient machine."
+  intro="Enter what a device draws in watts and what you pay per kWh to see what it costs to keep running. The second block answers the usual follow-up: how long a more efficient machine takes to pay for itself."
+  faqs={faqs}
+  related={related}
+>
+  <div
+    class="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 space-y-4"
+  >
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div class="space-y-1.5">
+        <label
+          for="pc-watts"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Average draw in watts
+        </label>
+        <input
+          id="pc-watts"
+          type="number"
+          min="0"
+          step="any"
+          inputmode="decimal"
+          value={DEFAULTS.watts}
+          aria-describedby="pc-watts-hint"
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        />
+        <p
+          id="pc-watts-hint"
+          class="text-xs text-neutral-500 dark:text-neutral-400 m-0"
+        >
+          Measured at the wall, averaged over a day.
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <label
+          for="pc-hours"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Hours per day
+        </label>
+        <input
+          id="pc-hours"
+          type="number"
+          min="0"
+          max="24"
+          step="any"
+          inputmode="decimal"
+          value={DEFAULTS.hours}
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        />
+      </div>
+      <div class="space-y-1.5">
+        <label
+          for="pc-count"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Number of devices
+        </label>
+        <input
+          id="pc-count"
+          type="number"
+          min="1"
+          step="1"
+          inputmode="decimal"
+          value={DEFAULTS.count}
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        />
+      </div>
+      <div class="space-y-1.5">
+        <label
+          for="pc-price"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Price per kWh
+        </label>
+        <input
+          id="pc-price"
+          type="number"
+          min="0"
+          step="any"
+          inputmode="decimal"
+          value={DEFAULTS.price}
+          aria-describedby="pc-price-hint"
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        />
+        <p
+          id="pc-price-hint"
+          class="text-xs text-neutral-500 dark:text-neutral-400 m-0"
+        >
+          The working price from your electricity contract.
+        </p>
+      </div>
+      <div class="space-y-1.5">
+        <label
+          for="pc-currency"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Currency
+        </label>
+        <select
+          id="pc-currency"
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        >
+          {
+            CURRENCIES.map((currency) => (
+              <option value={currency.code} selected={currency.code === "EUR"}>
+                {currency.label}
+              </option>
+            ))
+          }
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div
+    class="p-5 rounded-xl border border-accent-200 dark:border-accent-900 bg-accent-50 dark:bg-accent-950/40"
+    aria-live="polite"
+  >
+    <div class="grid grid-cols-2 gap-4">
+      <div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+          Cost per year
+        </p>
+        <p
+          id="pc-out-year"
+          class="text-xl font-bold text-black dark:text-white m-0 tabular-nums"
+        >
+          {money(initial.costYear, "EUR")}
+        </p>
+      </div>
+      <div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+          Cost per month
+        </p>
+        <p
+          id="pc-out-month"
+          class="text-xl font-semibold text-black dark:text-white m-0 tabular-nums"
+        >
+          {money(initial.costMonth, "EUR")}
+        </p>
+      </div>
+      <div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+          Energy per year
+        </p>
+        <p
+          id="pc-out-kwh-year"
+          class="text-xl font-semibold text-black dark:text-white m-0 tabular-nums"
+        >
+          {`${num(initial.kwhYear, 1)} kWh`}
+        </p>
+      </div>
+      <div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+          Energy per day
+        </p>
+        <p
+          id="pc-out-kwh-day"
+          class="text-xl font-semibold text-black dark:text-white m-0 tabular-nums"
+        >
+          {`${num(initial.kwhDay)} kWh`}
+        </p>
+      </div>
+    </div>
+    <p
+      id="pc-out-note"
+      class="text-sm mt-4 mb-0 text-neutral-600 dark:text-neutral-300 leading-relaxed"
+    >
+      Over five years at this price: {money(initial.costYear * 5, "EUR")}.
+    </p>
+  </div>
+
+  <h2 class="font-semibold text-lg text-black dark:text-white">
+    Does a More Efficient Machine Pay for Itself?
+  </h2>
+  <div
+    class="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 space-y-4"
+  >
+    <p
+      class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed m-0"
+    >
+      Treat the device above as the new machine. Enter what the machine it
+      replaces draws and what the new one costs to buy. Hours, device count and
+      price per kWh are taken from above.
+    </p>
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <div class="space-y-1.5">
+        <label
+          for="pc-old-watts"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Draw of the machine it replaces, in watts
+        </label>
+        <input
+          id="pc-old-watts"
+          type="number"
+          min="0"
+          step="any"
+          inputmode="decimal"
+          value={DEFAULTS.oldWatts}
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        />
+      </div>
+      <div class="space-y-1.5">
+        <label
+          for="pc-purchase"
+          class="block text-sm font-semibold text-black dark:text-white"
+        >
+          Purchase price of the new machine
+        </label>
+        <input
+          id="pc-purchase"
+          type="number"
+          min="0"
+          step="any"
+          inputmode="decimal"
+          value={DEFAULTS.purchase}
+          class="w-full px-3 py-2 text-sm rounded border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-black dark:text-white focus:outline-none focus:border-accent-500 dark:focus:border-accent-500 transition-colors"
+        />
+      </div>
+    </div>
+    <div class="grid grid-cols-2 gap-4" aria-live="polite">
+      <div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+          Saved per year
+        </p>
+        <p
+          id="pc-out-saving"
+          class="text-xl font-bold text-black dark:text-white m-0 tabular-nums"
+        >
+          {money(initialSaving, "EUR")}
+        </p>
+      </div>
+      <div>
+        <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+          Paid back after
+        </p>
+        <p
+          id="pc-out-payback"
+          class="text-xl font-semibold text-black dark:text-white m-0 tabular-nums"
+        >
+          {
+            initialPayback === null
+              ? "never"
+              : `${num(initialPayback, 1)} years`
+          }
+        </p>
+      </div>
+    </div>
+    <p
+      id="pc-out-payback-note"
+      class="text-sm m-0 text-neutral-600 dark:text-neutral-300 leading-relaxed"
+    >
+      The old machine costs {money(initialOld.costYear, "EUR")} a year to run, the
+      new one {money(initial.costYear, "EUR")}.
+    </p>
+  </div>
+
+  <h2 class="font-semibold text-lg text-black dark:text-white">
+    Yearly Cost of Running 24/7, by Draw and Price
+  </h2>
+  <div
+    class="overflow-x-auto rounded border border-neutral-200 dark:border-neutral-800"
+  >
+    <table
+      class="w-full text-sm border-collapse [&_tbody_tr:last-child>*]:border-b-0"
+    >
+      <thead>
+        <tr class="bg-neutral-50 dark:bg-neutral-900/50">
+          <th
+            scope="col"
+            class="text-left font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+          >
+            Draw
+          </th>
+          <th
+            scope="col"
+            class="text-right font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+            >kWh per year</th
+          >
+          {
+            REFERENCE_PRICES.map((price) => (
+              <th
+                scope="col"
+                class="text-right font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+              >
+                at {num(price)} per kWh
+              </th>
+            ))
+          }
+        </tr>
+      </thead>
+      <tbody>
+        {
+          REFERENCE_WATTS.map((watts) => (
+            <tr>
+              <th
+                scope="row"
+                class="text-left font-normal px-3 py-2 text-neutral-700 dark:text-neutral-300 border-b border-neutral-100 dark:border-neutral-800/60"
+              >
+                {watts} W
+              </th>
+              <td class="text-right px-3 py-2 tabular-nums border-b border-neutral-100 dark:border-neutral-800/60">
+                {num(energyCost(watts, 24, 1, 1).kwhYear, 1)}
+              </td>
+              {REFERENCE_PRICES.map((price) => (
+                <td class="text-right px-3 py-2 tabular-nums border-b border-neutral-100 dark:border-neutral-800/60">
+                  {num(energyCost(watts, 24, 1, price).costYear)}
+                </td>
+              ))}
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+    Cost columns are in your currency: the arithmetic is the same for euros,
+    dollars and pounds.
+  </p>
+
+  <h2 class="font-semibold text-lg text-black dark:text-white">
+    How This Is Calculated
+  </h2>
+  <p class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed m-0">
+    Energy per day is watts times hours times the number of devices, divided by
+    1,000 to get kWh. A year is 365 days, a month is a twelfth of a year. Cost
+    is energy times your price per kWh. The payback time is the purchase price
+    divided by the difference in yearly cost between the old machine and the new
+    one. Nothing is estimated: the result is only as good as the wattage you
+    enter, so measure it at the wall if you can.
+  </p>
+
+  <div
+    class="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 space-y-3"
+  >
+    <h2 class="font-semibold text-lg text-black dark:text-white m-0">
+      Low-Power Hardware for a Machine That Never Sleeps
+    </h2>
+    <p
+      class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed m-0"
+    >
+      For a single always-on node, the pick in my
+      <a
+        href="/blog/best-mini-pc-homelab-2026/"
+        class="text-accent-700 dark:text-accent-400 hover:underline"
+        >mini PC guide</a
+      >
+      is the <AffiliateLink href="/go/4gGnuZ3">Beelink S12 Pro</AffiliateLink>
+      with an Intel N100, a 6 W TDP chip. For DNS and other edge roles I run two
+      <AffiliateLink href="/go/4wNS0oI">Raspberry Pi 4B</AffiliateLink> boards, and
+      the <AffiliateLink href="/go/4wETNfv"
+        >Raspberry Pi 5 starter kit</AffiliateLink
+      > is what I would buy for that role today.
+    </p>
+    <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+      <em
+        >Disclosure: links marked with &#42; are Amazon affiliate links. As an
+        Amazon Associate I earn from qualifying purchases. Buying through them
+        costs you nothing extra. I run the two Raspberry Pi 4B boards myself. I
+        have not measured the S12 Pro or the Pi 5 at the wall, so this page
+        gives no wattage for them: enter a measured value.</em
+      >
+    </p>
+  </div>
+</ToolLayout>
+
+<script>
+  const DAYS_PER_YEAR = 365;
+
+  function energyCost(
+    watts: number,
+    hoursPerDay: number,
+    count: number,
+    pricePerKwh: number,
+  ) {
+    const kwhDay = (watts * hoursPerDay * count) / 1000;
+    const kwhYear = kwhDay * DAYS_PER_YEAR;
+    const costYear = kwhYear * pricePerKwh;
+    return { kwhDay, kwhYear, costMonth: costYear / 12, costYear };
+  }
+
+  function paybackYears(
+    purchase: number,
+    savingPerYear: number,
+  ): number | null {
+    if (!(savingPerYear > 0)) return null;
+    return purchase / savingPerYear;
+  }
+
+  const num = (value: number, digits = 2) =>
+    new Intl.NumberFormat("en-GB", { maximumFractionDigits: digits }).format(
+      value,
+    );
+
+  const money = (value: number, currency: string) =>
+    new Intl.NumberFormat("en-GB", {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 2,
+    }).format(value);
+
+  // Empty, negative and non-numeric input all count as "no value" so the
+  // result shows n/a instead of NaN or a negative bill.
+  function readNumber(id: string): number | null {
+    const input = document.getElementById(id) as HTMLInputElement | null;
+    if (!input || input.value.trim() === "") return null;
+    const value = Number(input.value.replace(",", "."));
+    return Number.isFinite(value) && value >= 0 ? value : null;
+  }
+
+  function setText(id: string, text: string) {
+    const node = document.getElementById(id);
+    if (node) node.textContent = text;
+  }
+
+  function render() {
+    const watts = readNumber("pc-watts");
+    const hoursRaw = readNumber("pc-hours");
+    const countRaw = readNumber("pc-count");
+    const price = readNumber("pc-price");
+    const currencySelect = document.getElementById(
+      "pc-currency",
+    ) as HTMLSelectElement | null;
+    const currency = currencySelect ? currencySelect.value : "EUR";
+
+    if (watts === null || hoursRaw === null || countRaw === null) {
+      for (const id of [
+        "pc-out-year",
+        "pc-out-month",
+        "pc-out-kwh-year",
+        "pc-out-kwh-day",
+        "pc-out-saving",
+        "pc-out-payback",
+      ])
+        setText(id, "n/a");
+      setText("pc-out-note", "Enter watts, hours per day and a device count.");
+      setText("pc-out-payback-note", "");
+      return;
+    }
+
+    const hours = Math.min(hoursRaw, 24);
+    const count = Math.max(1, Math.round(countRaw));
+    const result = energyCost(watts, hours, count, price ?? 0);
+
+    setText("pc-out-kwh-year", `${num(result.kwhYear, 1)} kWh`);
+    setText("pc-out-kwh-day", `${num(result.kwhDay)} kWh`);
+
+    if (price === null) {
+      setText("pc-out-year", "n/a");
+      setText("pc-out-month", "n/a");
+      setText("pc-out-saving", "n/a");
+      setText("pc-out-payback", "n/a");
+      setText("pc-out-note", "Enter a price per kWh to see the cost.");
+      setText("pc-out-payback-note", "");
+      return;
+    }
+
+    setText("pc-out-year", money(result.costYear, currency));
+    setText("pc-out-month", money(result.costMonth, currency));
+    setText(
+      "pc-out-note",
+      `Over five years at this price: ${money(result.costYear * 5, currency)}.` +
+        (hoursRaw > 24 ? " Hours per day were capped at 24." : ""),
+    );
+
+    const oldWatts = readNumber("pc-old-watts");
+    const purchase = readNumber("pc-purchase");
+    if (oldWatts === null || purchase === null) {
+      setText("pc-out-saving", "n/a");
+      setText("pc-out-payback", "n/a");
+      setText(
+        "pc-out-payback-note",
+        "Enter the old machine's draw and the purchase price.",
+      );
+      return;
+    }
+
+    const old = energyCost(oldWatts, hours, count, price);
+    const saving = old.costYear - result.costYear;
+    const payback = paybackYears(purchase, saving);
+    setText("pc-out-saving", money(saving, currency));
+    setText(
+      "pc-out-payback",
+      payback === null ? "never" : `${num(payback, 1)} years`,
+    );
+    setText(
+      "pc-out-payback-note",
+      payback === null
+        ? "The new machine draws as much as the old one or more, so it never pays for itself through power."
+        : `The old machine costs ${money(old.costYear, currency)} a year to run, the new one ${money(result.costYear, currency)}.`,
+    );
+  }
+
+  // Same astro:page-load pattern as the other tools: ClientRouter keeps the
+  // document alive between navigations, so wire and render on every page load.
+  function setup() {
+    const ids = [
+      "pc-watts",
+      "pc-hours",
+      "pc-count",
+      "pc-price",
+      "pc-currency",
+      "pc-old-watts",
+      "pc-purchase",
+    ];
+    let found = false;
+    for (const id of ids) {
+      const node = document.getElementById(id) as HTMLElement | null;
+      if (!node) continue;
+      found = true;
+      if (node.dataset.wired === "1") continue;
+      node.dataset.wired = "1";
+      node.addEventListener("input", render);
+      node.addEventListener("change", render);
+    }
+    if (found) render();
+  }
+
+  document.addEventListener("astro:page-load", setup);
+</script>

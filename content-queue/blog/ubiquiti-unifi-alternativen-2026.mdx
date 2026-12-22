@@ -1,0 +1,237 @@
+---
+title: "Alternativen zu Ubiquiti UniFi 2026: 5 Router fürs Homelab"
+seoTitle: "UniFi Alternative 2026: 5 Router fürs Homelab im Vergleich"
+description: "Fünf Alternativen zum UniFi-Gateway: MikroTik RB5009 und hEX S für Netzwerk als Code, TP-Link Omada mit Controller, OPNsense, GL.iNet Flint 2 mit WLAN."
+lang: de
+translationOf: "ubiquiti-unifi-alternatives-2026"
+date: "2027-01-05"
+tags: ["Networking", "Hardware", "Review"]
+---
+
+<em>Werbung: Dieser Beitrag enthält Amazon-Affiliate-Links (mit &#42; markiert). Als Amazon-Partner verdiene ich an qualifizierten Verkäufen. Für dich kostet es nichts extra.</em>
+
+**[Kompletten Homelab-Infrastruktur-Code auf GitHub ansehen](https://github.com/dwoitzik/homelab-infrastructure)**
+
+Wer eine Alternative zu einem UniFi-Gateway von Ubiquiti sucht, hat 2026 fünf realistische Möglichkeiten für Heimnetz oder Homelab, und sie lösen unterschiedliche Probleme. Dieser Ratgeber sagt dir, welche zu welchem Wechselgrund passt, was jede am Prüftag auf amazon.de gekostet hat und wo dich jede Zeit kostet. Eine der fünf betreibe ich selbst: einen [MikroTik RB5009\*](/go/4w08b21), bei dem jede Firewall-Regel und jedes VLAN in Terraform liegt. Die anderen vier vergleiche ich anhand der Dokumentation und der Datenblätter der Hersteller.
+
+> **Was ich selbst betreibe und was nicht:** Ein MikroTik RB5009 ist seit über zwei Jahren mein einziger Router. Ein UniFi-Gateway, einen MikroTik hEX S, einen Omada-Router von TP-Link, eine OPNsense-Box oder einen GL.iNet Flint 2 besitze ich nicht. Alles, was ich darüber schreibe, stammt von den Produktseiten und aus der Dokumentation der Hersteller, geprüft am 19.12.2026. In diesem Beitrag stehen keine eigenen Durchsatz- oder Verbrauchsmessungen. Wo ich einen Herstellerwert nenne, steht dabei, dass er vom Hersteller kommt.
+
+## Kurzfassung: die Empfehlungen
+
+| Modell                                        | Typ                               | Ports                       | WLAN    | Preis auf amazon.de (19.12.2026)   | Geeignet für                        |
+| --------------------------------------------- | --------------------------------- | --------------------------- | ------- | ---------------------------------- | ----------------------------------- |
+| [MikroTik RB5009\*](/go/4w08b21)              | Router ohne WLAN, RouterOS 7      | 7x 1G, 1x 2,5G, 1x 10G SFP+ | nein    | kein direktes Angebot, siehe unten | Netzwerk als Code                   |
+| [MikroTik hEX S (2025)\*](/go/mikrotik-hex-s) | Router ohne WLAN, RouterOS 7      | 5x 1G, 1x SFP (2,5G)        | nein    | rund 65 €                          | Günstigster Einstieg in RouterOS    |
+| [TP-Link Omada ER707-M2\*](/go/omada-er707)   | Gateway mit Controller, ohne WLAN | 2x 2,5G, 4x 1G, 1x SFP      | nein    | rund 141 €                         | Am nächsten an UniFi                |
+| OPNsense auf einem Mini-PC                    | Open-Source-Firewall, FreeBSD     | je nach Hardware            | nein    | nur Hardware                       | Firewall-Tiefe, IDS/IPS             |
+| [GL.iNet Flint 2\*](/go/gl-inet-flint-2)      | Wi-Fi-6-Router auf OpenWrt-Basis  | 2x 2,5G, 4x 1G              | Wi-Fi 6 | rund 164 €                         | Ein Gerät mit WLAN, offene Firmware |
+
+<em>Die Preise sind die, die das verlinkte Angebot auf amazon.de am 19.12.2026 gezeigt hat. Sie ändern sich. Beim RB5009 gab es an dem Tag kein Hauptangebot, nur Angebote von Drittanbietern hinter "Alle Angebote". MikroTik nennt als Preisempfehlung 219 US-Dollar für den RB5009 und 69 US-Dollar für den hEX S.</em>
+
+In Kürze: Verlässt du UniFi, weil das Netzwerk in Git liegen soll, kauf einen **MikroTik**. Den RB5009, wenn das Budget reicht, den hEX S, wenn nicht. Gefällt dir die UniFi-Idee mit einem Controller für Gateway, Switches und Access Points und du willst nur einen anderen Hersteller, kommt **TP-Link Omada** dem am nächsten. Willst du die tiefste Firewall und ein Intrusion-Detection-System, in das du hineinschauen kannst, betreib **OPNsense** auf einer kleinen x86-Kiste. Und soll es ein einzelnes Gerät mit WLAN und offener Firmware sein, sieh dir den **GL.iNet Flint 2** an.
+
+## Warum überhaupt jemand eine Alternative sucht
+
+Ein UniFi-Gateway ist ein gutes Produkt für das, wofür es gebaut ist: ein Netzwerk, das du im Browser einrichtest, mit Gateway, Switches, Access Points und Kameras in einer Oberfläche. Die Gründe für einen Wechsel entstehen, wenn du etwas willst, das dieses Konzept nicht an die erste Stelle setzt. Diese vier kann ich belegen:
+
+- **Infrastructure as Code.** Ubiquiti veröffentlicht keinen offiziellen Terraform-Provider. Der Community-Provider `paultyng/unifi` wurde im April 2026 archiviert und lebt in Forks weiter. Die Details stehen in [MikroTik oder Ubiquiti UniFi](/blog/mikrotik-oder-ubiquiti-unifi-homelab-router/).
+- **Kontrolle über jede Regel.** UniFi gibt dir die Firewall-Funktionen, die Ubiquiti gebaut hat. Wer eine Default-Drop-Policy Regel für Regel schreiben und jede davon sehen will, braucht eine andere Art Router.
+- **Offene Firmware.** UniFi OS ist geschlossen. Ist dir wichtig, OpenWrt installieren oder eine vollständig quelloffene Firewall betreiben zu können, scheidet UniFi aus.
+- **Kabelports fürs Geld.** Der aktuelle Dream Router 7 hat laut den technischen Daten von Ubiquiti Wi-Fi 7, einen 10G-SFP+-Port und 2,5 GbE. Brauchst du das WLAN nicht, bekommst du bei einem Router ohne WLAN mehr Ports für weniger Geld.
+
+Trifft keiner dieser Punkte auf dich zu, ist es vernünftig, bei UniFi zu bleiben. Das steht am Ende noch einmal.
+
+## Auswahlkriterien: Was ein Homelab-Router können muss
+
+Ich habe die fünf Kandidaten an dem gemessen, was mein eigener Router jeden Tag tut, denn das kann ich beurteilen.
+
+**VLANs und eine Default-Drop-Firewall.** Mein Netz hat fünf VLANs (Management, Server, DMZ, IoT, Admin) und eine Forward-Chain, die alles verwirft, was nicht ausdrücklich erlaubt ist. Am 19.12.2026 standen auf dem RB5009 42 IPv4-Filterregeln und 8 IPv6-Regeln. Jede Alternative muss 802.1Q-VLANs und regelbasiertes Filtern dazwischen können. Bevor du etwas einrichtest, findet der [VLAN-ID-Planer](https://woitzik.dev/tools/vlan-planner/) doppelte und ungültige IDs.
+
+**Automatisierung.** Lässt sich die Konfiguration in Git ablegen und aus einer Pipeline anwenden? Für mich entscheidet das den Kauf. Für dich ist es vielleicht völlig egal, und dann ändert sich die Reihenfolge.
+
+**VPN.** WireGuard ist 2026 die Grundausstattung. Alle fünf haben es.
+
+**Ports.** Zähl die Geräte, die einen eigenen Port bekommen sollen, und prüf, ob du etwas Schnelleres als Gigabit brauchst. Ein Router mit fünf Ports braucht früher einen Managed Switch neben sich als einer mit acht.
+
+**WLAN oder kein WLAN.** Vier der fünf Kandidaten haben keins. Das ist in dieser Klasse normal: Der Router sitzt im Rack oder im Schrank, und ein separater Access Point versorgt die Wohnung.
+
+**Laufende Kosten in Zeit.** Manche sind an einem Nachmittag eingerichtet, bei anderen lernst du wochenlang. Ich nenne das bei jedem Gerät.
+
+## Die Geräte im Einzelnen
+
+### 1. MikroTik RB5009: am besten für Netzwerk als Code
+
+Quad-Core ARM64 (Marvell 88F7040) · 1 GB RAM · 7x 1G + 1x 2,5G + 1x 10G SFP+ · RouterOS 7 · Preisempfehlung 219 US-Dollar
+
+Das ist der Router, den ich betreibe. Er ist seit über zwei Jahren mein einziger, läuft aktuell mit RouterOS 7.24.1 und wird über Terraform konfiguriert. VLANs, Firewall-Regeln, DHCP und die WAN-Queue sind Terraform-Ressourcen in einem öffentlichen Repository. Änderungen gehen über einen Pull Request und werden von einem GitHub-Actions-Workflow angewendet.
+
+Was du dafür bekommst: RouterOS gibt fast alles über seine API frei, und der Provider `terraform-routeros/routeros` deckt Interfaces, Bridges, VLANs, Firewall, DHCP, DNS, WireGuard und Routing ab. Der Switch-Chip (Marvell 88E6393) übernimmt das VLAN-Switching zwischen den Ports in Hardware, und der 10G-SFP+-Schacht gibt dir einen Uplink, den ein reiner Gigabit-Router nicht hat. MikroTik nennt 14 W maximale Leistungsaufnahme ohne Anbauten, und das Gehäuse hat keinen Lüfter.
+
+Was es dich kostet: RouterOS ist nicht nach Aufgaben geordnet. Ein VLAN anlegen heißt: ein Bridge-VLAN-Eintrag, ein VLAN-Interface, eine Adresse, ein DHCP-Server und die Firewall-Regeln dazu, jedes als eigenes Objekt. Wenn du das Bridge-VLAN-Filtering zum ersten Mal einschaltest, sperrst du dich wahrscheinlich aus. Das funktionierende Setup habe ich in [MikroTik VLAN Filtering with Terraform](/blog/mikrotik-vlan-filtering-terraform-proxmox/) aufgeschrieben, die Firewall in [MikroTik Zero Trust Firewall with Terraform](/blog/mikrotik-zero-trust-firewall-terraform/) (beide auf Englisch). WLAN gibt es nicht, ein eingebautes IDS/IPS auch nicht.
+
+Eine Einschränkung zur Automatisierung, Stand Dezember 2026: Das letzte Release des RouterOS-Providers für Terraform (v1.99.1) stammt vom März 2026. Bei mir läuft er mit RouterOS 7.24.1, aber seit neun Monaten ist kein neues Release erschienen.
+
+**Vorteile:**
+- Gesamte Konfiguration über Terraform verwaltbar, so nutze ich ihn täglich
+- 8 Kupferports plus 10G SFP+, VLAN-Switching in Hardware
+- Lüfterlos, 220 x 125 x 22 mm, passt auf einen Fachboden im 10-Zoll-Rack
+- Queues wie CAKE gegen Bufferbloat, bei mir im Einsatz an 50 Mbit Upload ([Beitrag dazu, englisch](/blog/mikrotik-wan-qos-bufferbloat-discord/))
+
+**Nachteile:**
+- Steile Lernkurve, am Anfang sperrt man sich leicht aus
+- Kein WLAN, kein IDS/IPS
+- Terraform-Provider ohne Release seit März 2026
+- Auf amazon.de am 19.12.2026 ohne Hauptangebot, also Verkäufer und Preis im Angebot prüfen
+
+### 2. MikroTik hEX S (2025): günstigster Einstieg in RouterOS
+
+Dual-Core ARM (EN7562CT, 950 MHz) · 512 MB RAM · 5x 1G + 1x SFP (2,5G unterstützt) · RouterOS 7 · rund 65 €
+
+Auf dem [hEX S (2025)\*](/go/mikrotik-hex-s) läuft dasselbe RouterOS 7 wie auf dem RB5009. Es gelten also derselbe Terraform-Provider, dasselbe Firewall-Modell und dieselben VLAN-Konzepte. Willst du herausfinden, ob RouterOS etwas für dich ist, bevor du das Dreifache ausgibst, ist das dein Gerät. Achte darauf, das Modell von 2025 zu bekommen (Produktcode E60iUGS). Ältere hEX S stehen bei Amazon noch unter fast demselben Namen und haben schwächere Hardware.
+
+Die Unterschiede zum RB5009 stehen auf der Datenblattseite von MikroTik: zwei Kerne statt vier, 512 MB RAM statt 1 GB, 128 MB Speicher, fünf Gigabit-Ports und ein SFP-Port, der 2,5G unterstützt, wo der RB5009 10G SFP+ hat. Er kommt mit einer RouterOS-Lizenz Level 4, der RB5009 mit Level 5. MikroTik nennt 5 W maximale Leistungsaufnahme ohne Anbauten.
+
+Den Routing-Durchsatz habe ich nicht gemessen, und die Testergebnisse von MikroTik gelten für bestimmte Konfigurationen. Deshalb nenne ich keine Zahl. Aus dem Datenblatt lässt sich sagen: Mit ein paar VLANs und einem normalen Heimanschluss hat er weniger Reserve als der RB5009, und bei fünf Ports wird ein Managed Switch früher nötig.
+
+**Vorteile:**
+- Dasselbe RouterOS 7 und derselbe Terraform-Workflow wie beim RB5009 für etwa ein Drittel des Preises
+- SFP-Port mit 2,5G-Unterstützung
+- 5 W maximale Leistungsaufnahme laut MikroTik
+
+**Nachteile:**
+- Dual-Core-CPU und 512 MB RAM: weniger Reserve für viele Firewall-Regeln, Queues oder VPN
+- Nur fünf Ethernet-Ports
+- Dieselbe Lernkurve wie bei jedem RouterOS-Gerät
+
+### 3. TP-Link Omada ER707-M2: am nächsten an UniFi
+
+2x 2,5G RJ45 (1x WAN, 1x WAN/LAN) · 4x 1G RJ45 WAN/LAN · 1x 1G SFP WAN/LAN · USB · rund 141 €
+
+Omada ist die Antwort von TP-Link auf UniFi: Gateways, Switches und Access Points, verwaltet von einem Controller. Magst du die Arbeitsweise von UniFi und dein Wechselgrund ist der Hersteller oder der Preis, passt aus dieser Liste Omada am besten. Der [ER707-M2\*](/go/omada-er707) ist das Gateway, das ich mir wegen der beiden 2,5G-Ports fürs Homelab ansehen würde. Die Produktseite von TP-Link nennt 802.1Q-VLAN, WireGuard, OpenVPN, IPsec, L2TP, PPTP, GRE und SSL-VPN, Load Balancing über bis zu sechs WAN-Ports, DPI und eine IDS/IPS-Engine mit über 4.000 Signaturregeln.
+
+Beim Controller unterscheidet sich Omada von MikroTik und ähnelt UniFi. TP-Link bietet ihn als kostenlose Software für Linux (Ubuntu und Debian, x64) und Windows an, als Hardware-Controller oder in der Cloud gehostet. Die Produktseite kennzeichnet die zentrale Cloud-Verwaltung als Funktion, die einen Controller voraussetzt. Wie weit du allein mit der Weboberfläche des Routers kommst, habe ich nicht getestet. Plane also einen Controller ein.
+
+Bei der Automatisierung ist Omada die schwache Option. Einen Terraform-Provider von TP-Link gibt es nicht. Auf GitHub habe ich am 19.12.2026 eine Handvoll Community-Provider gefunden, keinen mit mehr als fünf Sternen. Darauf würde ich keine Pipeline bauen.
+
+Ist das Budget knapp, gibt es den [Omada ER605\*](/go/omada-er605) als kleinen Bruder für rund 53 €: fünf Gigabit-Ports (ein WAN, zwei LAN, zwei WAN/LAN), kein 2,5G, dazu WireGuard, OpenVPN und IPsec in der Funktionsliste.
+
+**Vorteile:**
+- Ein Controller für Gateway, Switches und Access Points, wie bei UniFi
+- Controller-Software kostenlos und auf eigener Hardware lauffähig
+- Zwei 2,5G-Ports, IDS/IPS und DPI in der Funktionsliste
+- Einrichtung über Formulare, keine CLI-Kenntnisse nötig
+
+**Nachteile:**
+- Kein Terraform-Provider, auf den man sich verlassen kann
+- Neben dem Router betreibst und aktualisierst du auch einen Controller
+- Geschlossene Firmware
+- Ich habe ihn nicht benutzt, alles oben ist die Beschreibung von TP-Link
+
+### 4. OPNsense auf einem Mini-PC: am besten für Firewall-Tiefe
+
+Open Source, auf FreeBSD-Basis · Hardware nach Wahl · Software kostenlos
+
+OPNsense ist eine Firewall-Distribution, die du auf eigener x86-Hardware installierst. Du bekommst eine Weboberfläche für Firewall-Regeln, VLANs und NAT, dazu WireGuard, OpenVPN und IPsec sowie Suricata als eingebautes System zur Erkennung und Abwehr von Angriffen, dessen Regeln und Alarme du einsehen kannst. Es gibt eine dokumentierte JSON-API und einen Community-Provider für Terraform, `browningluke/opnsense`. Dessen letztes Release, v0.28.0, erschien am 15.12.2026. Er wird also aktiv gepflegt. Er bleibt ein Community-Projekt und deckt nicht jede OPNsense-Funktion ab. Prüf, ob er abbildet, was du brauchst.
+
+Die OPNsense-Dokumentation empfiehlt für den Betrieb aller Standardfunktionen eine Mehrkern-CPU mit 1,5 GHz, 8 GB RAM und eine SSD mit 120 GB. Das Minimum sind eine Dual-Core-CPU mit 1 GHz und 3 GB RAM, dann mit abgeschalteten Funktionen, die auf die Platte schreiben.
+
+Du brauchst mindestens zwei Netzwerkports oder einen Port und einen VLAN-fähigen Switch für einen Router-on-a-Stick-Aufbau. Von den Geräten aus meinem [Mini-PC-Vergleich](/blog/mini-pc-fuer-homelab-2026/) hat nur der [GMKtec M5 Ultra\*](/go/4gN53Sv) ab Werk zwei 2,5-GbE-Ports. Zwei Warnungen, bevor du ihn dafür kaufst. Aus dem Angebot konnte ich nicht ablesen, welche Netzwerkchips verbaut sind, und die Treiberunterstützung von FreeBSD hängt vom Chip ab. OPNsense liefert aus diesem Grund ein eigenes Realtek-Treiber-Plugin aus. Klär also zuerst den Chipsatz. Und ein Ryzen mit acht Kernen ist weit mehr Maschine, als eine Heim-Firewall braucht. Sinnvoll wird das, wenn die Kiste noch anderes erledigt, etwa OPNsense als VM auf Proxmox mit einem durchgereichten Port. Willst du Hardware, die für diese Aufgabe gebaut ist: Deciso, die Firma hinter OPNsense, verkauft eigene [DEC-Appliances](https://shop.opnsense.com/).
+
+Der Preis dafür ist die Zahl der beweglichen Teile. Ein Mini-PC hat eine Platte, ein BIOS und unter der Firewall ein Allzweck-Betriebssystem. Virtualisierst du sie, hängt dein Internetzugang davon ab, dass der Hypervisor läuft. Mein Router ist ein eigenes Gerät. Das Netz bleibt also oben, während ich den Proxmox-Host neu aufsetze.
+
+**Vorteile:**
+- Vollständig Open Source, mit Suricata als IDS/IPS zum Einsehen und Anpassen
+- JSON-API und ein aktiv gepflegter Community-Provider für Terraform
+- Hardware frei wählbar und aufrüstbar
+
+**Nachteile:**
+- Mehr bewegliche Teile als bei einer Appliance: Platte, BIOS, Betriebssystem-Updates
+- Braucht zwei Netzwerkkarten oder einen VLAN-fähigen Switch, dazu Netzwerkchips, die FreeBSD unterstützt
+- Kein Switch-Chip: mehr Ports heißt ein separater Managed Switch
+- Ich habe es nicht betrieben und kann nicht sagen, wie sich Upgrades über Jahre verhalten
+
+### 5. GL.iNet Flint 2 (GL-MT6000): ein Gerät mit WLAN und offener Firmware
+
+MediaTek Quad-Core, 2,0 GHz · 1 GB DDR4, 8 GB eMMC · 2x 2,5G + 4x 1G · Wi-Fi 6 (AX6000) · rund 164 €
+
+Der [Flint 2\*](/go/gl-inet-flint-2) ist hier die einzige Option, die einen UniFi Dream Router eins zu eins ersetzt: Router und WLAN in einem Gerät. Die Firmware von GL.iNet baut auf OpenWrt auf und lässt dich neben der eigenen, einfacheren Oberfläche auch LuCI öffnen, die Standardoberfläche von OpenWrt. Das Gerät steht außerdem in der Hardware-Tabelle von OpenWrt (Target mediatek/filogic). Du kannst die Hersteller-Firmware also durch reines OpenWrt ersetzen.
+
+Die Datenblattseite von GL.iNet nennt zwei 2,5G-Ports (ein WAN, ein WAN/LAN), vier Gigabit-LAN-Ports, einen USB-3.0-Port, Multi-WAN mit Failover und Load Balancing, AdGuard Home sowie WireGuard und OpenVPN als Client und Server. Der Hersteller gibt bis zu 900 Mbit/s für WireGuard an und ergänzt, dass dieser Wert für den Client-Modus gilt und der Server-Modus langsamer ist. Das ist die Zahl von GL.iNet, nicht meine.
+
+Einen Terraform-Weg, den ich empfehlen würde, gibt es nicht. OpenWrt hält seine Konfiguration in Textdateien unter `/etc/config`. Du kannst diese Dateien in Git versionieren und mit Ansible verteilen. Das funktioniert, ist aber ein anderer Arbeitsablauf als Plan und Apply mit State.
+
+Wie seine WLAN-Abdeckung im Vergleich zu einem UniFi Access Point ausfällt, kann ich dir nicht sagen. Ich habe keins von beiden getestet, und die Abdeckung hängt mehr vom Gebäude ab als vom Datenblatt.
+
+**Vorteile:**
+- Router und Wi-Fi 6 in einem Gerät
+- Firmware auf OpenWrt-Basis, reines OpenWrt wird unterstützt
+- Zwei 2,5G-Ports, 1 GB RAM, 8 GB eMMC
+- WireGuard und AdGuard Home in der Standardoberfläche
+
+**Nachteile:**
+- Wi-Fi 6, während der aktuelle Dream Router 7 von Ubiquiti Wi-Fi 7 hat
+- Kein zentraler Controller, falls später weitere Access Points dazukommen
+- Keine ausgereifte Terraform-Unterstützung
+- Gehäuse für den Schreibtisch, nicht fürs Rack gebaut
+
+## Direkter Vergleich: welches Gerät für welchen Grund
+
+| Dein Grund, UniFi zu verlassen                        | Empfehlung                        | Warum                                                           |
+| ----------------------------------------------------- | --------------------------------- | --------------------------------------------------------------- |
+| Ich will das Netzwerk mit Terraform in Git            | MikroTik RB5009 oder hEX S        | Breiteste Terraform-Abdeckung der fünf, hier täglich im Einsatz |
+| Ich will einen Controller, nur von anderem Hersteller | TP-Link Omada ER707-M2            | Gleiches Modell wie UniFi: ein Controller für alle Geräte       |
+| Ich will ein IDS/IPS, in das ich hineinschauen kann   | OPNsense                          | Suricata eingebaut, Regeln und Alarme sichtbar                  |
+| Ich will durchgehend Open Source                      | OPNsense oder Flint 2 mit OpenWrt | OPNsense ist Open Source, auf dem Flint 2 läuft reines OpenWrt  |
+| Ich brauche WLAN im selben Gerät                      | GL.iNet Flint 2                   | Als einziger der fünf mit WLAN                                  |
+| Ich will so wenig wie möglich ausgeben                | MikroTik hEX S oder Omada ER605   | Rund 65 € und rund 53 € auf amazon.de                           |
+| Ich brauche einen 10G-Uplink                          | MikroTik RB5009                   | Als einziger der fünf mit SFP+-Port                             |
+
+Zwei Kombinationen solltest du kennen. Ein Router ohne WLAN plus separater Access Point ist bei den vier Optionen ohne WLAN der Normalfall, und der Access Point muss nicht vom selben Hersteller kommen. Und wer das UniFi-Gateway ersetzt, muss die UniFi Access Points nicht ersetzen: Sie laufen hinter jedem Router, der ihnen einen Trunk-Port mit den passenden VLANs gibt.
+
+## Kaufberatung: Fragen vor der Bestellung
+
+**Willst du Netzwerke lernen oder ein Netzwerk haben?** RouterOS bringt dir Layer 2 und Layer 3 bei, ob du willst oder nicht. Mit Omada und dem Flint 2 hast du an einem Nachmittag ein segmentiertes Netz. Beides sind legitime Ziele. Wer einen MikroTik kauft und das zweite wollte, hat am Ende einen Router, über den er sich ärgert.
+
+**Wo soll die Konfiguration liegen?** Lautet die Antwort "in Git", bleiben MikroTik und OPNsense. Lautet sie "im Gerät, mit einer Backup-Datei", funktionieren alle fünf.
+
+**Wie viele Geräte am Kabel, und wie schnell?** Schreib die Liste auf. hEX S und ER605 haben fünf Ports, der Flint 2 sechs, der ER707-M2 sieben, der RB5009 neun einschließlich SFP+. Alles darüber braucht einen Managed Switch, und der bringt Kosten und ein weiteres Gerät zum Konfigurieren mit.
+
+**Was passiert, wenn er ausfällt?** Ein eigenständiger Router hat keine Platte und keinen Hypervisor unter sich. Eine OPNsense-VM ist flexibel, nimmt aber dein Internet mit, sobald ihr Host steht. Egal, was du wählst: Bewahre eine Kopie der Konfiguration außerhalb des Geräts auf. Meine ist der Terraform-Code im Repository.
+
+**Brauchst du überhaupt ein IDS/IPS?** OPNsense und Omada führen es in der Funktionsliste, MikroTik und die Standard-Firmware des Flint 2 nicht. In einem Heimnetz mit Default-Drop-Firewall und wenigen offenen Ports nach innen produziert ein IDS vor allem Alarme, die jemand lesen muss. Mein RB5009 hat keins. Die meisten meiner öffentlichen Dienste laufen über einen [Cloudflare Tunnel](/blog/cloudflare-tunnel-zero-inbound-ports/), und der braucht für sie keine eingehende Firewall-Regel.
+
+## Häufige Fragen
+
+### Was ist die beste Alternative zu Ubiquiti UniFi fürs Homelab?
+
+Das hängt davon ab, warum du wechselst. Für ein Netzwerk als Code ist es der MikroTik RB5009, den ich selbst betreibe und empfehle. Für einen Controller wie bei UniFi von einem anderen Hersteller: TP-Link Omada. Für eine quelloffene Firewall mit IDS/IPS: OPNsense auf einer kleinen x86-Kiste. Für ein einzelnes Gerät mit WLAN und offener Firmware: der GL.iNet Flint 2.
+
+### Ist TP-Link Omada so gut wie UniFi?
+
+Aus eigener Erfahrung kann ich das nicht beantworten, ich besitze keins von beiden. Laut Dokumentation ist das Konzept dasselbe: ein Controller, der Gateway, Switches und Access Points verwaltet. Die Controller-Software von Omada ist kostenlos und läuft unter Linux oder Windows. Ob Oberfläche, Updates und Access Points über Jahre überzeugen, solltest du bei Leuten nachlesen, die es betreiben.
+
+### Ist MikroTik schwieriger als UniFi?
+
+Ja. RouterOS setzt voraus, dass du Bridges, VLAN-Filtering und Firewall-Chains verstehst, und die Oberfläche ist nach Funktionen geordnet, nicht nach Aufgaben. Dafür lässt sich fast alles skripten oder in Terraform ablegen. Der ausführliche Vergleich steht in [MikroTik oder Ubiquiti UniFi](/blog/mikrotik-oder-ubiquiti-unifi-homelab-router/).
+
+### Kann ich meine UniFi Access Points mit einem anderen Router behalten?
+
+Ja. UniFi Access Points brauchen einen Controller, die UniFi Network Application, die du selbst hosten kannst, und einen Switch-Port, der die VLANs für ihre SSIDs führt. Der Router davor kann jeder der fünf hier sein.
+
+### OPNsense oder pfSense?
+
+Beide sind Firewall-Distributionen auf FreeBSD-Basis mit ähnlichem Funktionsumfang. Für diesen Ratgeber habe ich OPNsense gewählt, weil Dokumentation, API-Referenz und Plugin-Quellen öffentlich sind und ich jede Aussage oben daran prüfen konnte. Betrieben habe ich keins von beiden, deshalb gibt es von mir keine Rangfolge.
+
+### Welche davon kann ich mit Terraform verwalten?
+
+MikroTik über den Provider `terraform-routeros/routeros`, mit dem ich meine gesamte Router-Konfiguration verwalte. OPNsense über den Community-Provider `browningluke/opnsense`. Für Omada und für OpenWrt auf dem Flint 2 habe ich Stand Dezember 2026 nichts gefunden, das reif genug für eine Empfehlung wäre.
+
+## Fazit
+
+Verlässt du UniFi, weil dir die Konfiguration selbst gehören soll, kauf einen MikroTik: den [RB5009\*](/go/4w08b21), wenn es geht, oder den [hEX S (2025)\*](/go/mikrotik-hex-s), um RouterOS für rund 65 € auszuprobieren. Diesen Weg bin ich gegangen, und nach über zwei Jahren würde ich den RB5009 wieder kaufen.
+
+Wechselst du wegen des Herstellers und willst die Arbeitsweise behalten, sieh dir [TP-Link Omada\*](/go/omada-er707) an. Soll die Firewall selbst quelloffen und einsehbar sein, bau eine OPNsense-Box. Brauchst du WLAN im selben Gerät, ist der [GL.iNet Flint 2\*](/go/gl-inet-flint-2) hier die einzige Option, die es hat.
+
+Und wenn keiner der vier Gründe vom Anfang dieses Artikels deiner ist: Behalt das UniFi-Gateway. Ein Router, den du verstehst und aktuell hältst, ist besser als ein leistungsfähigerer, den du dich nicht anzufassen traust.
+
+Für den Rest des Setups: Der [Homelab-Hardware-Guide](/blog/homelab-hardware-guide-2026/) (englisch) zeigt, in welcher Reihenfolge sich die Anschaffungen lohnen, und der [Rundgang durch mein 10-Zoll-Rack](/blog/homelab-10-zoll-rack-hardware-aufbau/), wie der RB5009 neben dem Proxmox-Host sitzt.

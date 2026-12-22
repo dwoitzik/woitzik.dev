@@ -1,5 +1,6 @@
 ---
 import ToolLayout from "@components/ToolLayout.astro";
+import AffiliateLink from "@components/AffiliateLink.astro";
 
 const RAID_LEVELS = [
   {
@@ -41,6 +42,30 @@ const RAID_LEVELS = [
     parity: 1,
     tolerance: 2,
     note: "Drives are mirrored in pairs, then the pairs are striped. Rebuilds are per-pair and therefore quick.",
+  },
+  {
+    id: "raidz1",
+    name: "RAID-Z1 (ZFS, single parity)",
+    minDrives: 3,
+    parity: 1,
+    tolerance: 1,
+    note: "ZFS single parity. Same capacity as RAID 5 before ZFS overhead; the pool reports a little less because of padding, metadata and reserved space.",
+  },
+  {
+    id: "raidz2",
+    name: "RAID-Z2 (ZFS, double parity)",
+    minDrives: 4,
+    parity: 2,
+    tolerance: 2,
+    note: "ZFS double parity. Same capacity as RAID 6 before ZFS overhead, and the usual choice for wide vdevs of large drives.",
+  },
+  {
+    id: "raidz3",
+    name: "RAID-Z3 (ZFS, triple parity)",
+    minDrives: 5,
+    parity: 3,
+    tolerance: 3,
+    note: "ZFS triple parity. Survives three simultaneous failures; three drives' worth of capacity goes to parity.",
   },
   {
     id: "shr1",
@@ -108,6 +133,34 @@ const initialRaw = DEFAULT_SIZES.reduce((sum, size) => sum + size, 0);
 const fmt = (value: number) =>
   new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(value);
 
+// Drive vendors count in decimal terabytes (10^12 bytes). Most operating
+// systems and NAS interfaces show binary tebibytes (2^40 bytes) and often
+// label them "TB" anyway, which is where the "missing" space comes from.
+const TB_TO_TIB = 1e12 / 2 ** 40;
+
+const byId = (id: string) => RAID_LEVELS.find((level) => level.id === id)!;
+
+// Worked examples are computed with the same function as the calculator, so
+// the table cannot drift from what the form returns for the same input.
+const EXAMPLES: { sizes: number[]; level: string }[] = [
+  { sizes: [4, 4], level: "raid1" },
+  { sizes: [8, 8], level: "raid1" },
+  { sizes: [4, 4, 4], level: "raid5" },
+  { sizes: [4, 4, 4, 4], level: "raid5" },
+  { sizes: [8, 8, 8, 8], level: "raid5" },
+  { sizes: [4, 4, 4, 4], level: "raid6" },
+  { sizes: [8, 8, 8, 8, 8, 8], level: "raid6" },
+  { sizes: [4, 4, 4, 4], level: "raid10" },
+  { sizes: [8, 8, 8, 8, 8, 8], level: "raid10" },
+  { sizes: [8, 8, 8, 8, 8, 8], level: "raidz2" },
+  { sizes: [4, 4, 8, 8], level: "shr1" },
+];
+
+const describeDrives = (sizes: number[]) =>
+  sizes.every((size) => size === sizes[0])
+    ? `${sizes.length} x ${sizes[0]} TB`
+    : `${sizes.join(" + ")} TB`;
+
 const faqs = [
   {
     q: "Why is my usable capacity smaller than the raw capacity?",
@@ -124,6 +177,22 @@ const faqs = [
   {
     q: "Does usable capacity match what the NAS shows after formatting?",
     a: "Not exactly. Beyond parity, the filesystem reserves space for metadata and the journal, and vendors usually report capacity in decimal terabytes while the operating system may display binary tebibytes. Expect a small additional difference on top of the parity overhead calculated here.",
+  },
+  {
+    q: "How much usable space do four drives give in RAID 5, RAID 6 and RAID 10?",
+    a: "With four equal drives, RAID 5 gives three drives' worth of space, RAID 6 gives two, and RAID 10 gives two. Four 4 TB drives are 12 TB in RAID 5 and 8 TB in RAID 6 or RAID 10. RAID 6 survives any two failures. RAID 10 survives two only if they hit different mirror pairs, but it rebuilds faster.",
+  },
+  {
+    q: "Why does a 4 TB drive show up as about 3.64 TB?",
+    a: "Drive vendors count in decimal terabytes, 1 TB = 1,000,000,000,000 bytes. Most operating systems and NAS interfaces count in binary tebibytes, 1 TiB = 1,099,511,627,776 bytes, and often still write TB next to the number. 4 TB is 3.64 TiB. The calculator shows both values so the result matches what the system reports before filesystem overhead.",
+  },
+  {
+    q: "Does the calculator work for ZFS RAID-Z?",
+    a: "Yes, for the parity arithmetic. RAID-Z1, RAID-Z2 and RAID-Z3 give up one, two or three drives' worth of capacity, the same as RAID 5 and RAID 6 with a third parity level on top. A real ZFS pool reports somewhat less: ZFS reserves slop space, pads RAID-Z allocations depending on vdev width and record size, and stores metadata. Treat the number here as the upper bound and keep a pool below roughly 80 percent full.",
+  },
+  {
+    q: "Is RAID a backup?",
+    a: "No. RAID keeps the array available when a drive fails. It does not protect against deleted or overwritten files, ransomware, a failed controller, theft or fire, because every one of those hits all drives at once. A backup is a separate copy on another device, ideally with one copy off-site.",
   },
 ];
 
@@ -142,9 +211,9 @@ const related = [
 ---
 
 <ToolLayout
-  title="RAID Calculator: Usable Capacity for RAID 5, 6, 10 and SHR"
+  title="RAID Calculator: Usable Capacity for RAID 5, 6, 10, RAID-Z, SHR"
   path="/tools/raid-calculator/"
-  description="Free RAID capacity calculator: usable storage, space lost to parity, and drive failure tolerance for RAID 0, 1, 5, 6, 10, SHR-1, and SHR-2, including mixed drive sizes."
+  description="Free RAID capacity calculator: usable space in TB and TiB, space lost to parity and drives that can fail for RAID 0, 1, 5, 6, 10, RAID-Z1/Z2/Z3 and SHR, with mixed drive sizes."
   intro="Enter your drive sizes and pick a RAID level to see how much storage you actually get. This is the number to plan against: a 4-drive array of 4 TB disks holds 16 TB raw, but considerably less once redundancy is accounted for."
   faqs={faqs}
   related={related}
@@ -249,6 +318,13 @@ const related = [
       </div>
     </div>
     <p
+      id="out-tib"
+      class="text-sm mt-4 mb-0 text-neutral-600 dark:text-neutral-300"
+    >
+      {fmt(initialUsable)} TB is about {fmt(initialUsable * TB_TO_TIB)} TiB, the unit
+      most operating systems and NAS interfaces display.
+    </p>
+    <p
       id="out-warning"
       class="text-sm mt-4 mb-0 text-amber-700 dark:text-amber-400 hidden"
     >
@@ -334,6 +410,120 @@ const related = [
   </p>
 
   <h2 class="font-semibold text-lg text-black dark:text-white">
+    Common Configurations at a Glance
+  </h2>
+  <div
+    class="overflow-x-auto rounded border border-neutral-200 dark:border-neutral-800"
+  >
+    <table
+      class="w-full text-sm border-collapse [&_tbody_tr:last-child>*]:border-b-0"
+    >
+      <thead>
+        <tr class="bg-neutral-50 dark:bg-neutral-900/50">
+          <th
+            scope="col"
+            class="text-left font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+          >
+            Drives
+          </th>
+          <th
+            scope="col"
+            class="text-left font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+          >
+            Level
+          </th>
+          <th
+            scope="col"
+            class="text-right font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+          >
+            Usable
+          </th>
+          <th
+            scope="col"
+            class="text-right font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+          >
+            Shown as
+          </th>
+          <th
+            scope="col"
+            class="text-right font-semibold px-3 py-2 text-black dark:text-white border-b border-neutral-200 dark:border-neutral-800"
+          >
+            Failures survived
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          EXAMPLES.map((example) => {
+            const level = byId(example.level);
+            const usable = usableCapacity(example.sizes, level);
+            return (
+              <tr>
+                <th
+                  scope="row"
+                  class="text-left font-normal px-3 py-2 text-neutral-700 dark:text-neutral-300 border-b border-neutral-100 dark:border-neutral-800/60"
+                >
+                  {describeDrives(example.sizes)}
+                </th>
+                <td class="text-left px-3 py-2 text-neutral-700 dark:text-neutral-300 border-b border-neutral-100 dark:border-neutral-800/60">
+                  {level.name}
+                </td>
+                <td class="text-right px-3 py-2 tabular-nums border-b border-neutral-100 dark:border-neutral-800/60">
+                  {fmt(usable)} TB
+                </td>
+                <td class="text-right px-3 py-2 tabular-nums border-b border-neutral-100 dark:border-neutral-800/60">
+                  {fmt(usable * TB_TO_TIB)} TiB
+                </td>
+                <td class="text-right px-3 py-2 tabular-nums border-b border-neutral-100 dark:border-neutral-800/60">
+                  {toleranceFor(example.sizes, level)}
+                </td>
+              </tr>
+            );
+          })
+        }
+      </tbody>
+    </table>
+  </div>
+  <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+    "Shown as" is the same capacity in binary TiB, before filesystem overhead.
+    For RAID 10 the failures column is the best case, one drive per mirror pair.
+  </p>
+
+  <div
+    class="p-5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900/50 space-y-3"
+  >
+    <h2 class="font-semibold text-lg text-black dark:text-white m-0">
+      Drives and Enclosures for These Arrays
+    </h2>
+    <p
+      class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed m-0"
+    >
+      For a NAS that runs around the clock, buy CMR drives sold for NAS use. The
+      two lines named in the NAS guide are the Seagate IronWolf (<AffiliateLink
+        href="/go/seagate-ironwolf-4tb">4 TB</AffiliateLink
+      >, <AffiliateLink href="/go/seagate-ironwolf-8tb">8 TB</AffiliateLink>)
+      and the WD Red Plus (<AffiliateLink href="/go/wd-red-plus-4tb"
+        >4 TB</AffiliateLink
+      >, <AffiliateLink href="/go/wd-red-plus-8tb">8 TB</AffiliateLink>). For a
+      two-drive mirror, the <AffiliateLink href="/go/4hmdcNX"
+        >Synology DS225+</AffiliateLink
+      > and the <AffiliateLink href="/go/3T4phgR"
+        >TerraMaster F2-425</AffiliateLink
+      > are two-bay units. RAID 5, RAID 6 and SHR-2 need four bays, for example the
+      <AffiliateLink href="/go/4ptIiVP">Synology DS425+</AffiliateLink>.
+    </p>
+    <p class="text-xs text-neutral-500 dark:text-neutral-400 m-0">
+      <em
+        >Disclosure: links marked with &#42; are Amazon affiliate links. As an
+        Amazon Associate I earn from qualifying purchases. Buying through them
+        costs you nothing extra. I do not run a NAS myself: my backups go to
+        Proxmox Backup Server, so these picks come from the vendors'
+        specifications, not from a hands-on test.</em
+      >
+    </p>
+  </div>
+
+  <h2 class="font-semibold text-lg text-black dark:text-white">
     How This Is Calculated
   </h2>
   <p class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed m-0">
@@ -344,7 +534,9 @@ const related = [
     two largest drives (SHR-2). RAID 1 mirrors every drive, so only one drive's worth
     survives. RAID 10 mirrors in pairs, giving half the count at the smallest drive
     size. RAID 0 stripes with no redundancy, so usable capacity equals the sum of
-    all drives.
+    all drives. RAID-Z1, RAID-Z2 and RAID-Z3 follow the same rule as RAID 5 and RAID
+    6 with one, two or three parity drives; the result is the figure before ZFS padding,
+    metadata and reserved space.
   </p>
   <p class="text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed">
     Planning the hardware? The
@@ -410,6 +602,27 @@ const related = [
       tolerance: 2,
       note: "Drives are mirrored in pairs, then the pairs are striped. Rebuilds are per-pair and therefore quick.",
     },
+    raidz1: {
+      name: "RAID-Z1 (ZFS, single parity)",
+      minDrives: 3,
+      parity: 1,
+      tolerance: 1,
+      note: "ZFS single parity. Same capacity as RAID 5 before ZFS overhead; the pool reports a little less because of padding, metadata and reserved space.",
+    },
+    raidz2: {
+      name: "RAID-Z2 (ZFS, double parity)",
+      minDrives: 4,
+      parity: 2,
+      tolerance: 2,
+      note: "ZFS double parity. Same capacity as RAID 6 before ZFS overhead, and the usual choice for wide vdevs of large drives.",
+    },
+    raidz3: {
+      name: "RAID-Z3 (ZFS, triple parity)",
+      minDrives: 5,
+      parity: 3,
+      tolerance: 3,
+      note: "ZFS triple parity. Survives three simultaneous failures; three drives' worth of capacity goes to parity.",
+    },
     shr1: {
       name: "SHR-1 (Synology Hybrid RAID)",
       minDrives: 2,
@@ -428,6 +641,8 @@ const related = [
 
   const fmt = (value: number) =>
     new Intl.NumberFormat("en-GB", { maximumFractionDigits: 2 }).format(value);
+
+  const TB_TO_TIB = 1e12 / 2 ** 40;
 
   function parseSizes(raw: string): number[] {
     return raw
@@ -481,6 +696,7 @@ const related = [
     const toleranceOut = document.getElementById("out-tolerance");
     const noteOut = document.getElementById("out-note");
     const warningOut = document.getElementById("out-warning");
+    const tibOut = document.getElementById("out-tib");
 
     if (
       !sizesInput ||
@@ -490,7 +706,8 @@ const related = [
       !overheadOut ||
       !toleranceOut ||
       !noteOut ||
-      !warningOut
+      !warningOut ||
+      !tibOut
     )
       return;
 
@@ -505,6 +722,7 @@ const related = [
       noteOut.textContent =
         "Enter at least one drive size in TB to see the usable capacity.";
       warningOut.classList.add("hidden");
+      tibOut.classList.add("hidden");
       return;
     }
 
@@ -519,6 +737,8 @@ const related = [
       ? "n/a"
       : String(toleranceFor(sizes, level));
     noteOut.textContent = level.note;
+    tibOut.classList.toggle("hidden", tooFewDrives);
+    tibOut.textContent = `${fmt(usable)} TB is about ${fmt(usable * TB_TO_TIB)} TiB, the unit most operating systems and NAS interfaces display.`;
 
     if (tooFewDrives) {
       warningOut.textContent = `${level.name} needs at least ${level.minDrives} drives. You entered ${sizes.length}.`;

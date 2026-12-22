@@ -1,0 +1,122 @@
+---
+title: "Raspberry Pi 5 Alternativen 2026: Rock 5B, Orange Pi, N100"
+seoTitle: "Raspberry Pi 5 Alternative 2026: Rock 5B, Orange Pi 5 Plus, N100"
+description: "Drei Alternativen zum Raspberry Pi 5: Radxa Rock 5B für Rechenleistung, Orange Pi 5 Plus mit bis zu 32 GB RAM, N100-Mini-PC ohne GPIO. Und wann der Pi 5 passt."
+lang: de
+translationOf: "raspberry-pi-5-alternatives-2026"
+date: "2026-12-28"
+tags: ["Hardware", "Homelab", "Review"]
+---
+
+import AffiliateLink from "@components/AffiliateLink.astro";
+
+<em>Werbung: Dieser Beitrag enthält Amazon-Affiliate-Links (mit &#42; markiert). Als Amazon-Partner verdiene ich an qualifizierten Verkäufen. Für dich kostet es nichts extra.</em>
+
+Sobald der Raspberry Pi knapp wird oder der Preis wieder steigt, kommt dieselbe Frage: Gibt es 2026 einen besseren Einplatinenrechner für die Edge-Aufgaben im Homelab? In meinem Rack laufen [zwei Raspberry Pi 4B für DNS und Keepalived](/blog/homelab-10-zoll-rack-hardware-aufbau/), abgesichert mit [Watchdog, fail2ban und nftables](/blog/raspberry-pi-edge-hardening-watchdog-fail2ban-nftables/). Wer diese Rolle heute neu aufbaut, dem würde ich den Pi 5 empfehlen. Hier steht der Vergleich, den ich selbst lesen wollte, bevor ich Geld für eine Alternative ausgebe: was die anderen Boards bieten, wo sie gewinnen und wo das Ökosystem des Pi weiter die sichere Wahl ist.
+
+**[Kompletten Homelab-Infrastruktur-Code auf GitHub ansehen](https://github.com/dwoitzik/homelab-infrastructure)**
+
+> **Was ich selbst betreibe und was nicht:** Bei mir laufen täglich zwei Raspberry Pi 4B. Einen Pi 5, einen Radxa Rock 5B oder einen Orange Pi 5 Plus besitze ich nicht. Alles, was hier über diese drei Boards steht, stammt aus den veröffentlichten Spezifikationen und der Herstellerdokumentation, nicht aus einem eigenen Test.
+
+## Kurzfassung: die Empfehlungen
+
+| Modell                                           | SoC                               | RAM-Varianten       | Geeignet für                        |
+| ------------------------------------------------ | --------------------------------- | ------------------- | ----------------------------------- |
+| [Raspberry Pi 5 (8GB) Starter-Kit*](/go/4wETNfv) | Broadcom BCM2712 (4x Cortex-A76)  | 1/2/4/8/16GB        | Beste Gesamtwahl, größtes Ökosystem |
+| Radxa Rock 5B                                    | Rockchip RK3588 (4x A76 + 4x A55) | 4/8/16GB            | Meiste Rechenleistung               |
+| Orange Pi 5 Plus                                 | Rockchip RK3588 (4x A76 + 4x A55) | 4/8/16/32GB         | Meiste Ausstattung fürs Geld        |
+| [Beelink S12 Pro Mini-PC*](/go/4gGnuZ3)          | Intel N100                        | 16GB DDR4 (SO-DIMM) | Wenn es kein SBC sein muss          |
+
+Die Preise für Einplatinenrechner haben sich seit 2025 mehrfach bewegt, vor allem wegen der Speicherkosten. Deshalb stehen hier keine. Sieh dir das aktuelle Angebot für genau die RAM-Variante an, die du brauchst.
+
+In Kürze: Der **Raspberry Pi 5** bleibt die richtige Standardwahl für alles, was mit möglichst viel Software und Community-Wissen funktionieren soll, also DNS, Keepalived, Home Assistant oder ein PiKVM-artiges Gerät. Hängt die Aufgabe an CPU oder RAM (lokale Inferenz, schwerere Container, mehrere VMs über KVM), bieten die **RK3588-Boards** Rock 5B und Orange Pi 5 Plus mehr Hardware fürs Geld. Und wenn das Gerät nicht die Größe eines Einplatinenrechners haben muss, ist ein **günstiger N100-Mini-PC** im Alltag oft zuverlässiger als alle drei.
+
+## Warum es diesen Vergleich überhaupt gibt
+
+Der Pi 5 ist ein gutes Board. Nach Alternativen wird wegen Verfügbarkeit und Preis gesucht, nicht weil ihm etwas fehlt. Die Ladenpreise des Raspberry Pi sind seit dem Pi 4 gestiegen, und RK3588-Boards von Radxa, Orange Pi und anderen liegen auf dem Papier für ähnliches Geld vorn. Ob dieser Vorsprung im echten Homelab-Betrieb bestehen bleibt, ist die eigentliche Frage.
+
+## Kriterien für den Edge-Einsatz im Homelab
+
+**Reife von Software und Treibern.** Hier gewinnt der Pi, bevor überhaupt jemand über Datenblätter spricht. Raspberry Pi OS, ein Kernel, den Raspberry Pi selbst pflegt, und zehn Jahre Community-Dokumentation sorgen dafür, dass fast alles läuft, auch exotische GPIO- und HAT-Hardware. RK3588-Boards laufen 2026 ordentlich mit dem Mainline-Kernel, aber VPU- und NPU-Beschleunigung, einzelne Peripherietreiber und die Firmware hängen hinterher. Kernel-Forks der Hersteller und wenig getestete Images sind üblich.
+
+**Tatsächlicher Verbrauch im Leerlauf, nicht der beworbene.** Für alles, was rund um die Uhr im Regal läuft, zählt die Leistungsaufnahme im Leerlauf mehr als ein Benchmark-Spitzenwert.
+
+**Langfristige Unterstützung.** Raspberry Pi gibt an, den Pi 5 mindestens bis Januar 2036 zu produzieren. Kleinere Hersteller unterstützen ihre Boards auch, aber kürzer und weniger berechenbar. Das spielt eine Rolle, wenn du nicht in zwei Jahren neu flashen und neu einrichten willst.
+
+**Netzwerk.** Der Pi 5 hat einen einzelnen Gigabit-Port. Beide RK3588-Boards in diesem Vergleich bringen 2,5 GbE mit. Das zählt, sobald das Gerät netzwerklastige Aufgaben übernimmt, etwa Routing oder NAS-nahe Dienste.
+
+**Preis in der RAM-Stufe, die du brauchst.** Die Preise steigen nicht gleichmäßig mit dem RAM, und der beworbene Einstiegspreis gilt für die kleinste Variante, nicht für die mit 16 GB, die du für alles jenseits von DNS haben willst.
+
+## Die Boards
+
+### Raspberry Pi 5 (8GB): beste Gesamtwahl
+
+Broadcom BCM2712, 4x Cortex-A76 mit 2,4 GHz, LPDDR4X in Varianten mit 1, 2, 4, 8 und 16 GB, ein Gigabit-Port und eine PCIe-2.0-x1-Schnittstelle, an die ein M.2-HAT für den Start von NVMe passt. Das [db-tronic Starter-Kit, das ich auf dieser Seite durchgehend verlinke*](/go/4wETNfv), enthält das 8-GB-Board mit Gehäuse, Lüfter, offiziellem Netzteil und SD-Karte. Das spart eine eigene Einkaufsliste, wenn diese Teile nicht schon herumliegen.
+
+Der eigentliche Vorteil des Pi 5 gegenüber dem Vorgänger und den meisten Alternativen ist nicht die Rechenleistung. Es ist die PCIe-Lane mit dem offiziellen HAT-Ökosystem darum. Damit ist der Start von NVMe endlich ein gut dokumentierter, vorgesehener Weg und kein Community-Trick mehr. Für Edge-Rollen im Homelab (DNS, Keepalived, Home Assistant, schlanke k3s-Agents) hat der Pi 5 genug CPU-Reserve. Die Reife der Software bedeutet, dass du deine Zeit mit dem Dienst verbringst und nicht mit der Frage, warum ein USB-WLAN-Stick oder ein Kameramodul auf einer bestimmten Board-Revision nicht läuft.
+
+**Vorteile:** unerreichte Unterstützung durch Software und Community, offizielles Gehäuse- und HAT-Ökosystem, Produktionszusage bis 2036, PoE+ per HAT
+**Nachteile:** nur ein Gigabit-Port, NVMe braucht einen zusätzlichen HAT, Preis seit dem Pi 4 gestiegen
+
+### Radxa Rock 5B: meiste Rechenleistung
+
+Rockchip RK3588 (4x Cortex-A76 + 4x Cortex-A55), 4, 8 oder 16 GB LPDDR4X, ein 2,5-GbE-Port und ein M.2-Steckplatz mit M-Key direkt auf dem Board (PCIe 3.0 x4) für NVMe. Ein HAT ist nicht nötig.
+
+Auf dem Papier ist das ein deutlich stärkeres Board als der Pi 5. Acht Kerne, die Hardware-Videocodecs des RK3588 und seine NPU mit 6 TOPS bringen einen Vorteil bei allem, was diese Hardware nutzen kann, etwa Video-Transcoding und manche ML-Inferenz. Der M.2-Steckplatz auf dem Board ist außerdem schlicht praktisch. Der Preis dafür ist die Reife der Software: Die Mainline-Unterstützung ist viel besser geworden, aber du triffst eher auf eine Treiberlücke oder brauchst für die volle Hardware-Unterstützung ein Hersteller-Image. Die NPU-Beschleunigung ist auf allen RK3588-Boards der unreifste Teil des Software-Stacks, nicht nur auf diesem.
+
+**Vorteile:** mehr Rechenreserve als der Pi 5, NVMe-Steckplatz auf dem Board mit vier PCIe-3.0-Lanes, 2,5 GbE
+**Nachteile:** kleinere Community als beim Pi, unreiferer Treiber- und Firmware-Stand, kürzerer und weniger berechenbarer Support, weniger Gehäuse und Zubehör
+
+### Orange Pi 5 Plus: meiste Ausstattung fürs Geld
+
+Derselbe RK3588 wie im Rock 5B, 4, 8, 16 oder 32 GB RAM, zweimal 2,5 GbE und ein M.2-Steckplatz mit M-Key auf dem Board (PCIe 3.0 x4).
+
+Orange Pi hat Radxa bei gleicher Hardware bisher meist im Preis unterboten, und die Variante mit 32 GB ist in dieser Klasse ungewöhnlich. Sie lohnt sich, wenn du mehrere schlanke VMs über KVM betreiben willst und nicht nur Container. Dokumentation und Images von Orange Pi waren bisher rauer als die von Radxa, und die wiederum rauer als die von Raspberry Pi. Wenn du auf eine Hardware-Eigenheit stößt, rechne mit mehr Zeit in Forenbeiträgen und weniger in sauberer Dokumentation.
+
+**Vorteile:** meiste RAM-Reserve im Vergleich, zweimal 2,5 GbE, NVMe auf dem Board
+**Nachteile:** Dokumentation und Images hinter Radxa und Pi, kleinste Community der drei, braucht unter Dauerlast einen aktiven Kühler
+
+### Die ehrliche Alternative: gar kein Einplatinenrechner
+
+Für ein Homelab ist oft nicht Pi gegen RK3588-Board der wichtigste Vergleich, sondern Einplatinenrechner gegen günstigen x86-Mini-PC. Bei Embedded- und GPIO-Projekten ist das anders, dort gibt es für einen SBC keinen echten Ersatz. Ein [Beelink S12 Pro*](/go/4gGnuZ3) mit Intel N100, 16 GB DDR4 und 500-GB-SSD fährt ein normales x86-Linux, und die Frage nach der Treiberreife stellt sich nicht. Er kostet mehr als ein nacktes Board. Vergleiche ihn deshalb mit dem Gesamtpreis eines RK3588-Boards samt Gehäuse, Netzteil und NVMe-Laufwerk. Mehr dazu steht im [Mini-PC-Vergleich fürs Homelab](/blog/mini-pc-fuer-homelab-2026/). Braucht die Aufgabe weder GPIO noch Kameraschnittstellen noch die kleinstmögliche Bauform, fällt mit der N100-Kiste die ganze Problemklasse "läuft dieses Zubehör auf diesem Board" weg.
+
+## Die Boards im Überblick
+
+|                    | Pi 5 (8GB)                           | Rock 5B (16GB)                            | Orange Pi 5 Plus (16GB)                   |
+| ------------------ | ------------------------------------ | ----------------------------------------- | ----------------------------------------- |
+| CPU                | 4x A76                               | 4x A76 + 4x A55                           | 4x A76 + 4x A55                           |
+| NPU                | keine (optional AI HAT+ über PCIe)   | 6 TOPS                                    | 6 TOPS                                    |
+| Netzwerk           | 1x GbE                               | 1x 2,5 GbE                                | 2x 2,5 GbE                                |
+| Speicher           | microSD / NVMe per HAT (PCIe 2.0 x1) | microSD / M.2 auf dem Board (PCIe 3.0 x4) | microSD / M.2 auf dem Board (PCIe 3.0 x4) |
+| Reife der Software | sehr gut                             | gut, wird besser                          | mittel, wird besser                       |
+| Community          | mit Abstand die größte               | mittel                                    | kleiner                                   |
+
+## Wer sollte was kaufen
+
+**Nimm den Raspberry Pi 5, wenn** du die breiteste Kompatibilität bei Hardware und Software willst, GPIO oder Kameras anschließt oder die Aufgabe leicht ist (DNS, Keepalived, Home Assistant) und sich Treiberärger für Rechenleistung, die du nicht brauchst, nicht lohnt.
+
+**Nimm den Rock 5B oder den Orange Pi 5 Plus, wenn** die Aufgabe an CPU oder RAM hängt (mehrere KVM-VMs, Video-Transcoding, leichte ML-Inferenz) und du damit zurechtkommst, dich durch die Dokumentation einer kleineren Community zu arbeiten, wenn etwas nicht auf Anhieb läuft.
+
+**Nimm stattdessen einen N100-Mini-PC, wenn** das Projekt weder GPIO noch die kleinste Bauform braucht. Für reines Hosting von Diensten schlägt die Treiberreife von x86 jeden Einplatinenrechner in diesem Vergleich.
+
+## Häufige Fragen
+
+### Ist der Rock 5B wirklich schneller als der Raspberry Pi 5?
+
+In Benchmarks mit mehreren Threads und bei allem, was NPU oder Videocodecs des RK3588 nutzt: ja, deutlich. Beim Hosting von Diensten im Homelab (Reverse Proxy, DNS, schlanke Container) fällt der Unterschied viel kleiner aus, als das Datenblatt vermuten lässt. Diese Aufgaben lasten die CPU beider Boards selten aus.
+
+### Lohnt sich ein RK3588-Board für k3s?
+
+Für einen Worker-Node mit einer Handvoll schlanker Pods funktioniert beides. Den Pi 5 gibt es inzwischen mit bis zu 16 GB, das reicht für die meisten Edge-Nodes. Brauchst du mehr, ist der Orange Pi 5 Plus mit 32 GB hier die einzige Option. Plane bei beiden RK3588-Boards zusätzliche Zeit für Kernel- und Treiberfragen ein, falls du auf einen Sonderfall triffst.
+
+### Kann der Raspberry Pi 5 von NVMe starten?
+
+Ja, über den offiziellen M.2 HAT+ oder vergleichbare Aufsätze anderer Hersteller an der PCIe-2.0-x1-Schnittstelle. Den musst du extra kaufen. Beim Rock 5B und beim Orange Pi 5 Plus sitzt der M.2-Steckplatz auf dem Board.
+
+### Und der Stromverbrauch?
+
+In veröffentlichten Messungen liegen alle drei Boards im Leerlauf im niedrigen einstelligen Wattbereich. Selbst gemessen habe ich sie nicht, und diese Werte sind nicht alle gleich erhoben: Ein Messgerät an der Steckdose misst den Verlust des Netzteils mit, ein vom Board gemeldeter Wert nicht, und bei 3 bis 5 W kann ein billiges 5-V-Netzteil einen spürbaren Anteil ausmachen. Jedes Watt Dauerlast sind rund 8,8 kWh im Jahr, 5 W Unterschied also etwa 44 kWh pro Gerät. Das summiert sich, sobald mehrere Boards laufen und dazu der Switch, an dem sie hängen. Vergleiche Messungen an der Steckdose mit dem Netzteil, das du wirklich verwendest, und zähle jedes Gerät im Regal mit, nicht ein einzelnes Board. Der [Stromkosten-Rechner](/tools/power-cost-calculator/) (englisch) macht aus Watt und deinem Tarif einen Jahresbetrag.
+
+## Fazit
+
+Auf dem Papier ist der Raspberry Pi 5 nicht mehr der beste Einplatinenrechner. Die RK3588-Boards von Radxa und Orange Pi bieten für ähnliches Geld mehr. Klar vorn liegt der Pi weiter bei dem, was im Homelab Zeit kostet: der Reife von Software und Treibern. Für DNS, Keepalived und ähnliche Edge-Rollen bleibe ich beim Raspberry Pi, und meine 4B würde ich durch den Pi 5 ersetzen. Für Aufgaben, die an CPU oder RAM hängen und bei denen du etwas Treiberrisiko gegen mehr Hardware tauschst, lohnt sich der Rock 5B oder der Orange Pi 5 Plus. Und für reines Hosting von Diensten ohne GPIO ist ein günstiger x86-Mini-PC pro Euro oft zuverlässiger als jeder Einplatinenrechner hier.
