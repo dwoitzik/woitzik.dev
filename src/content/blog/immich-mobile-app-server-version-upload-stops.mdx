@@ -3,12 +3,13 @@ title: "Immich App Stops Uploading: The Server Must Match the Mobile App Version
 seoTitle: "Immich Not Syncing or Uploading? Check the Server Version"
 description: "Immich app not syncing or uploading while the server looks healthy? My app had auto-updated to 3.3.3 and the server was still on v3.2.2. How to spot the mismatch and fix it."
 date: "2026-11-14"
+updated: "2026-12-22"
 tags: ["Homelab", "Kubernetes", "Debugging", "Self-Hosted"]
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
-The Immich mobile app on my phone stopped uploading photos. Selecting photos and starting a backup did nothing. On the server side everything looked healthy: all four pods `Running`, storage with plenty of room, ingress answering `200`, no errors in the log. The cause was on the phone. The app had auto-updated from 3.2.1 to 3.3.3, the server was still on v3.2.2, and the app quietly refuses to upload to a server older than itself. Bumping the server to v3.3.3 fixed it. It was also the second time this happened in a month.
+The Immich mobile app on my phone stopped uploading photos. Selecting photos and starting a backup did nothing. On the server side everything looked healthy: all four pods `Running`, storage with plenty of room, ingress answering `200`, no errors in the log. The cause was on the phone. The app had auto-updated from 3.2.1 to 3.3.3, the server was still on v3.2.2, and uploads stayed dead until the server matched it. Bumping the server to v3.3.3 fixed it. It was also the second time this happened in a month.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
@@ -63,7 +64,9 @@ The last 3.2.1 session dates from 2026-09-28. On 2026-10-18 the phone reported 3
 GET /api/server/version -> {"major":3,"minor":2,"patch":2,"prerelease":null}
 ```
 
-App 3.3.3, server v3.2.2. The Immich mobile app refuses to sync or upload when the server is older than the app build. That guard lives entirely on the phone. The server never sees a rejected upload because the app never sends one, so every server-side health signal stays green while backups stop.
+App 3.3.3, server v3.2.2. Both times this happened to me, mobile backup stopped while the server was older than the app build and came back as soon as the versions matched. No rejected upload ever reached the server, so every server-side health signal stayed green while backups stopped.
+
+> **Updated 2026-12-22:** An earlier version of this post said the app refuses to upload to an older server as a fact. I have not confirmed that mechanism upstream. The app's source compares its version with the server's and flags the server as out of date, but I found no code that blocks uploads on that flag, and the [Immich upgrade docs](https://docs.immich.app/install/upgrading) say the mobile app is typically compatible with the current and prior major version. What I can stand behind is the observation: twice the app was ahead of the server, twice aligning the versions fixed it.
 
 ## I Had Fixed Exactly This a Month Earlier
 
