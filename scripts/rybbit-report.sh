@@ -10,4 +10,9 @@ SELECT pathname, count() pv FROM analytics.events
 WHERE type='pageview' AND timestamp > now() - INTERVAL 1 DAY GROUP BY pathname ORDER BY pv DESC LIMIT 8 FORMAT PrettyCompact;
 SELECT domainWithoutWWW(referrer) ref, count() c FROM analytics.events
 WHERE type='pageview' AND timestamp > now() - INTERVAL 1 DAY AND referrer != '' GROUP BY ref ORDER BY c DESC LIMIT 6 FORMAT PrettyCompact;
+-- Sessions referred by AI assistants, last 30 days (trend line for the status check).
+SELECT domainWithoutWWW(referrer) ai_ref, uniqExact(session_id) sessions FROM analytics.events
+WHERE type='pageview' AND timestamp > now() - INTERVAL 30 DAY
+  AND match(lower(referrer), 'chatgpt|openai|perplexity|claude\\.ai|copilot|gemini|phind|mistral|deepseek')
+GROUP BY ai_ref ORDER BY sessions DESC FORMAT PrettyCompact;
 SQL
