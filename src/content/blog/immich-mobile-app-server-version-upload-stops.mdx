@@ -1,15 +1,39 @@
 ---
 title: "Immich App Stops Uploading: The Server Must Match the Mobile App Version"
-seoTitle: "Immich Not Syncing or Uploading? Check the Server Version"
-description: "Immich app not syncing or uploading while the server looks healthy? My app had auto-updated to 3.3.3 and the server was still on v3.2.2. How to spot the mismatch and fix it."
+seoTitle: "Immich Sync Failed or Not Uploading? Check Server Version"
+description: "Immich app not syncing or uploading while the server looks healthy? Compare app and server version with two commands. Mine: app 3.3.3, server still v3.2.2."
 date: "2026-11-14"
-updated: "2026-12-22"
+updated: "2026-12-30"
 tags: ["Homelab", "Kubernetes", "Debugging", "Self-Hosted"]
 ---
 
 import NewsletterCTA from "@components/NewsletterCTA.astro";
 
 The Immich mobile app on my phone stopped uploading photos. Selecting photos and starting a backup did nothing. On the server side everything looked healthy: all four pods `Running`, storage with plenty of room, ingress answering `200`, no errors in the log. The cause was on the phone. The app had auto-updated from 3.2.1 to 3.3.3, the server was still on v3.2.2, and uploads stayed dead until the server matched it. Bumping the server to v3.3.3 fixed it. It was also the second time this happened in a month.
+
+## The 2-Minute Check
+
+If your Immich app stopped syncing or uploading and the server looks healthy, compare two version numbers before you touch storage, the database or the network.
+
+**1. Which app version do your phones report?** Immich stores it per session:
+
+```bash
+# Kubernetes (my setup)
+kubectl exec -n apps immich-postgres-0 -- psql -U immich -d immich -c \
+  'select "deviceOS", "appVersion", "updatedAt" from session order by "updatedAt" desc limit 5;'
+
+# Docker Compose with Immich's default names (I did not run it in this form)
+docker exec immich_postgres psql -U postgres -d immich -c \
+  'select "deviceOS", "appVersion", "updatedAt" from session order by "updatedAt" desc limit 5;'
+```
+
+**2. Which version does the server report?**
+
+```bash
+curl -s https://your-immich-host/api/server/version
+```
+
+If the app is newer than the server, bring the server up to the app's version (database dump first). That fixed it for me both times. I have not confirmed upstream that a version gap blocks uploads, so treat it as the first thing to rule out, not as the only possible cause. The rest of this post is how I got there and how I keep the two from drifting apart again.
 
 **[View the complete homelab infrastructure source on GitHub](https://github.com/dwoitzik/homelab-infrastructure)**
 
