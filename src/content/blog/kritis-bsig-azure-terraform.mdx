@@ -2,7 +2,7 @@
 title: "KRITIS Compliance in Azure: Mapping BSIG §§ 30-39 to Terraform"
 description: "The BSIG's technical duties for German KRITIS operators after the NIS2 reform, mapped to Azure Terraform: segmentation, attack detection, and audit trail."
 date: "2026-12-03"
-updated: "2026-12-19"
+updated: "2026-12-31"
 tags: ["Azure", "Terraform", "Compliance", "Security"]
 ---
 
@@ -17,6 +17,8 @@ This article maps the technical obligations the BSI-Gesetz puts on operators of 
 If you learned KRITIS as "§8a BSIG": that section no longer exists. The NIS2 implementation act (NIS2UmsuCG) rewrote the BSIG in December 2025. The duties that used to sit in §8a are now spread across §30 (risk management for all NIS2 entities), §31 (additional requirements for Betreiber kritischer Anlagen, including attack detection), §32 (incident reporting) and §39 (proof of compliance). The section numbers below refer to the current BSIG.
 
 **Update (2026-12-19):** This post went up on December 3, the day the Gesetz zur Stärkung der Cybersicherheit ([BGBl. 2026 I Nr. 364](https://www.recht.bund.de/bgbl/1/2026/364/regelungstext.pdf)) came into force, and it described §31 and §39 as they stood before that law. Two things changed. §31 Abs. 2 was replaced by Abs. 2 to 6: attack detection stays mandatory, and operators will additionally have to transmit availability and attack indicators to the BSI automatically. And §39 Abs. 1 no longer lists the attack detection duty among the things the three-yearly proof covers. The sections below are corrected against the [current §31](https://www.gesetze-im-internet.de/bsig_2025/__31.html) and [§39](https://www.gesetze-im-internet.de/bsig_2025/__39.html). I also corrected what the NSG example in Control 1 does and does not do.
+
+**Update (2026-12-31):** The BSIG was amended once more ([BGBl. 2026 I Nr. 429](https://www.recht.bund.de/bgbl/1/2026/429/regelungstext.pdf), in force since December 31, 2026). That change touches only §8. I re-read §30, §31 and §39 against the current text, and the sections below still match.
 
 > **Disclaimer:** This is not legal advice. KRITIS status itself is a threshold question (Betreiber kritischer Anlagen, determined by the sector thresholds, still taken from the BSI-KritisV until the new ordinance under the KRITIS-Dachgesetz replaces it) that a lawyer or compliance officer has to answer, not an infrastructure article. What follows covers the technical network and detection controls the BSIG names, not the organizational program around them (registration, proof documentation, sector-specific B3S standards).
 
