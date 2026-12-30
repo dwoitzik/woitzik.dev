@@ -1,0 +1,63 @@
+name: Announce updated posts via IndexNow
+
+# publish-queue.yml announces newly published posts. This workflow covers the
+# other case: an existing post was edited and pushed. Without it Bing, and the
+# search engines that use Bing's index, only notice an update on their own
+# next crawl. Pushes made by publish-queue.yml use GITHUB_TOKEN and do not
+# trigger this workflow, so a new post is never announced twice.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src/content/blog/**.mdx"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: indexnow-updates
+  cancel-in-progress: false
+
+jobs:
+  announce:
+    name: "Submit changed blog URLs"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Collect changed blog URLs
+        id: urls
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          # A first push to a branch has an all-zero "before"; fall back to the parent commit.
+          if ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then BEFORE="$AFTER~1"; fi
+          urls=$(git diff --name-only --diff-filter=AM "$BEFORE" "$AFTER" -- 'src/content/blog/*.mdx' \
+            | sed -E 's#^src/content/blog/(.+)\.mdx$#https://woitzik.dev/blog/\1/#' | head -n 200 | tr '\n' ' ')
+          echo "urls=$urls" >> "$GITHUB_OUTPUT"
+          echo "Changed: ${urls:-none}"
+
+      # Wait until Vercel has deployed this commit before pinging, so crawlers
+      # fetch the new version. Best effort: a failed ping must not fail the push.
+      - name: Submit to IndexNow
+        if: steps.urls.outputs.urls != ''
+        continue-on-error: true
+        env:
+          URLS: ${{ steps.urls.outputs.urls }}
+        run: |
+          sleep 240
+          first=$(echo "$URLS" | cut -d' ' -f1)
+          for i in $(seq 1 24); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$first" || true)
+            [ "$code" = "200" ] && break
+            sleep 15
+          done
+          echo "first URL status: $code"
+          node scripts/indexnow.mjs $URLS
