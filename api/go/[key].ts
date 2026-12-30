@@ -8,18 +8,18 @@ const ASINS: Record<string, string> = {
   "3QZejZn": "B07ZLCVKPV",
   "3RiBttM": "B09M6W23ZM",
   "3STKPwD": "B09BFT7NZJ",
-  "3T4phNT": "B0BJVX5K5R",
+  "3T4phNT": "B0BJVX5K5R", // QNAP TS-264 8GB. Spanish-titled listing, the only bare TS-264 on amazon.de. No main offer on 2026-12-30, third-party offers from 536 EUR.
   "44vgXJy": "B07HC7P3HJ",
   "456lv9g": "B08T1TTQQC",
   "4aUt06I": "B0BLTG7TN6",
   "4aUtkCs": "1098119061",
   "4bnvY3K": "B0B12S22WV",
-  "4bv3yF1": "B0GHY46K1B", // BMAX with Ryzen 7 8745HS, the successor of the B5A Pro (5825U) the posts describe as "current model". Deliberate: five posts say so in the link text. Unavailable on amazon.de on 2026-12-21; the B5A Pro itself is B0DM1ZY7FN (439,99 EUR, out of stock the same day).
-  "4f2yuid": "B09P1KD19W",
+  "4bv3yF1": "B0GHY46K1B", // BMAX with Ryzen 7 8745HS, the successor of the B5A Pro (5825U) the posts describe as "current model". Deliberate: five posts say so in the link text. Unavailable on amazon.de on 2026-12-21 and 2026-12-30, so amazon.de visitors get a BMAX search for now (NO_OFFER_DE below); the B5A Pro itself is B0DM1ZY7FN (439,99 EUR, out of stock the same day).
+  "4f2yuid": "B09P1KD19W", // FRITZ!Box 6690 Cable. No main offer on 2026-12-30, third-party offers only.
   "4f3kTar": "3747510094",
   "4f4RHQf": "1942788290",
   "4f5WDEI": "B0DSPXJ2LS",
-  "4fqnkmc": "B0D2K9J5TY",
+  "4fqnkmc": "B0D2K9J5TY", // UGREEN DXP2800. Back in stock on 2026-12-30 at 359,99 EUR.
   "4gEAhv9": "1718504527",
   // The 2026-09-29 audit found these keys pointing at products amazon.de no
   // longer sells, so the linked product contradicted the article text. Replaced
@@ -28,8 +28,8 @@ const ASINS: Record<string, string> = {
   "4gN53Sv": "B0FNM2KG6R", // GMKtec M5 Ultra 7730U/16GB/1TB. Verified 2026-11-03: title and set name are 16+1TB, so the article now matches the 16GB listing and documents the 64GB upgrade path.
   "4yvrdiy": "B0C4GWYL6K", // Beelink SER5 MAX 7735U/16GB/500GB. Was B0BW2HTGSX (SER5 5500U); there is no SER5 Pro with a 5625U on amazon.de.
   "3T4phgR": "B0H2D1HN27", // TerraMaster F2-425/4GB. Was B0FH2HTHQD, same unit but a listing that intermittently showed no buy box; the F2-223 is discontinued on amazon.de.
-  "4ptIiVP": "B0FB2XPTKC", // Synology DS425+ 4-bay. Was already this ASIN; it is a DS425+, not a DS423+, and the article now says so.
-  "4hmdcNX": "B0FB7KQLR1", // Synology DS225+ 2-bay. Correct product all along, but was showing a multi-month backorder on amazon.de when checked 2026-09-29.
+  "4ptIiVP": "B0FB2XPTKC", // Synology DS425+ 4-bay. Was already this ASIN; it is a DS425+, not a DS423+, and the article now says so. No main offer on 2026-12-30, third-party offers from 639 EUR.
+  "4hmdcNX": "B0FB7KQLR1", // Synology DS225+ 2-bay. Correct product all along, but was showing a multi-month backorder on amazon.de when checked 2026-09-29. Unavailable on 2026-12-30: amazon.de visitors get a DS225+ search for now (NO_OFFER_DE below).
   "4pGBkxb": "B086NHM33N",
   "4plOgZ5": "B06XCXNB59",
   "4vxwLpY": "B07CRG94G3",
@@ -272,7 +272,26 @@ const PARTNERS: Record<string, string> = {
 // scripts/check-affiliates.mjs enforces that.
 const DIRECT_DE: Record<string, string> = {};
 
+// amazon.de listings that had no offer at all at the last check (no buy box,
+// no third-party offers), so the product page cannot be ordered from. Until
+// the listing is back, German visitors get an amazon.de search for the same
+// brand and model instead of a dead end. Remove the entry when the product
+// page has an offer again; the listing check is a row in sops/statuscheck.md.
+const NO_OFFER_DE: Record<string, string> = {
+  // BMAX 8745HS: "Derzeit nicht verfügbar" on 2026-12-21 and 2026-12-30. The
+  // search lists the BMAX Ryzen models that can be ordered, the B5A Pro among them.
+  B0GHY46K1B: "BMAX Mini PC Ryzen 7",
+  // Synology DS225+ bare enclosure: unavailable on 2026-12-30, the second
+  // listing (B0FC2888KF) has no offer either. The search lists DS225+ bundles
+  // with drives; both NAS guides say so next to the link.
+  B0FB7KQLR1: "Synology DS225+",
+};
+
 function productUrl(domain: string, tag: string, asin: string) {
+  const search = NO_OFFER_DE[asin];
+  if (domain === DEFAULT_MARKETPLACE.domain && search) {
+    return `https://www.${domain}/s?k=${encodeURIComponent(search)}&tag=${tag}`;
+  }
   const confirmed =
     domain === DEFAULT_MARKETPLACE.domain || VERIFIED[domain]?.has(asin);
   return confirmed

@@ -63,6 +63,8 @@ def main():
     ap.add_argument("--site", default=None, help="property, e.g. sc-domain:woitzik.dev")
     ap.add_argument("--no-inspect", action="store_true", help="skip per-URL inspection")
     ap.add_argument("--json", help="write raw inspection results to this file")
+    ap.add_argument("--page", action="append", default=[], help="print the top queries of this page (path or full URL); repeatable, skips the rest of the report")
+    ap.add_argument("--days", type=int, default=28, help="window for --page, default 28")
     args = ap.parse_args()
 
     if not os.path.exists(KEY):
@@ -77,6 +79,18 @@ def main():
     print(f"property: {site}")
 
     end = dt.date.today() - dt.timedelta(days=2)
+    if args.page:
+        start = end - dt.timedelta(days=args.days - 1)
+        for page in args.page:
+            url = page if page.startswith("http") else "https://woitzik.dev" + page
+            rows = svc.searchanalytics().query(siteUrl=site, body={
+                "startDate": str(start), "endDate": str(end), "dimensions": ["query"], "rowLimit": 40,
+                "dimensionFilterGroups": [{"filters": [{"dimension": "page", "operator": "equals", "expression": url}]}],
+            }).execute().get("rows", [])
+            print(f"\nQueries for {url} {start}..{end} (clicks / impressions / ctr % / position)")
+            for r in sorted(rows, key=lambda r: -r["impressions"]):
+                print(f"  {r['clicks']:>4.0f} {r['impressions']:>6.0f} {100 * r['ctr']:>5.1f} {r['position']:>5.1f}  {r['keys'][0]}")
+        return
     start = end - dt.timedelta(days=27)
     for dim in ("query", "page"):
         rows = svc.searchanalytics().query(siteUrl=site, body={
